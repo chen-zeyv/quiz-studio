@@ -1,0 +1,12 @@
+node_modules
+dist
+release
+android
+src-tauri/target
+src-tauri/icons
+app-icon.png
+*.log
+*.tsbuildinfo
+.vite
+coverage
+.DS_Store

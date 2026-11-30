@@ -1,0 +1,19 @@
+{
+  "name": "刷题工作台 Quiz Studio",
+  "short_name": "刷题工作台",
+  "description": "本地离线刷题、结构化解析、遗忘曲线复习与多格式题库管理工具",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#3b5bdb",
+  "background_color": "#f5f6f8",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

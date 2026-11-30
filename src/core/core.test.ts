@@ -1,0 +1,174 @@
+import { describe, expect, it } from 'vitest';
+import { grade, normalizeFill } from './grading';
+import { DEFAULT_GRADING, type Question, type QuestionStat } from '../db/types';
+import { shouldLockOrder } from './shuffle';
+import { computeStudyOverview, deriveStats, emptyStat } from './stats';
+import { appendMissing, mergeByUpdatedAt } from './merge';
+import { selectQuestions } from './session';
+import type { Attempt } from '../db/types';
+
+const q = (over: Partial<Question>): Question => ({
+  id: 'q',
+  bankId: 'b',
+  chapterId: null,
+  parentId: null,
+  type: 'single',
+  stem: '',
+  options: [
+    { id: 'a', text: 'A' },
+    { id: 'b', text: 'B' },
+    { id: 'c', text: 'C' },
+    { id: 'd', text: 'D' },
+  ],
+  answer: ['b'],
+  analysis: '',
+  tags: [],
+  difficulty: 3,
+  allowShuffle: true,
+  version: 1,
+  createdAt: 0,
+  updatedAt: 0,
+  ...over,
+});
+
+describe('grading', () => {
+  it('single / judge', () => {
+    expect(grade(q({}), ['b'], DEFAULT_GRADING)).toEqual({ correct: true, ratio: 1 });
+    expect(grade(q({}), ['a'], DEFAULT_GRADING).correct).toBe(false);
+    expect(grade(q({ type: 'judge', answer: ['false'] }), ['false'], DEFAULT_GRADING).correct).toBe(true);
+  });
+
+  it('multiple: strict / proportional / fixed, wrong pick gives 0, empty answer returns null', () => {
+    const m = q({ type: 'multiple', answer: ['a', 'b', 'd'] });
+    expect(grade(m, ['a', 'b', 'd'], DEFAULT_GRADING)).toEqual({ correct: true, ratio: 1 });
+    expect(grade(m, ['a', 'b'], { ...DEFAULT_GRADING, multiple: 'strict' }).ratio).toBe(0);
+    expect(grade(m, ['a', 'b'], { ...DEFAULT_GRADING, multiple: 'proportional' }).ratio).toBeCloseTo(2 / 3);
+    expect(grade(m, ['a'], { ...DEFAULT_GRADING, multiple: 'fixed', partialRatio: 0.5 }).ratio).toBe(0.5);
+    expect(grade(m, ['a', 'c'], { ...DEFAULT_GRADING, multiple: 'proportional' }).ratio).toBe(0);
+    expect(grade(q({ type: 'multiple', answer: [] }), ['a'], DEFAULT_GRADING)).toEqual({ correct: null, ratio: 0 });
+  });
+
+  it('fill: case/punct, alternatives, orderless bipartite matching', () => {
+    const f = q({ type: 'fill', answer: ['Beijing|北京', 'Shanghai'], options: [] });
+    expect(grade(f, ['beijing', 'shanghai'], DEFAULT_GRADING).correct).toBe(true);
+    expect(grade(f, ['北京。', ' Shanghai '], DEFAULT_GRADING).correct).toBe(true);
+    expect(grade(f, ['Shanghai', 'Beijing'], DEFAULT_GRADING).ratio).toBe(0);
+    expect(grade(f, ['Shanghai', 'Beijing'], { ...DEFAULT_GRADING, fillOrderless: true }).correct).toBe(true);
+    // 同一作答不能匹配两空
+    expect(grade(q({ type: 'fill', answer: ['a', 'a|b'], options: [] }), ['a', 'a'], { ...DEFAULT_GRADING, fillOrderless: true }).ratio).toBe(1);
+    // 重叠候选答案：二分图最大匹配（贪心会误判为 1/2）
+    expect(grade(q({ type: 'fill', answer: ['a|b', 'a'], options: [] }), ['a', 'b'], { ...DEFAULT_GRADING, fillOrderless: true })).toEqual({
+      correct: true,
+      ratio: 1,
+    });
+    expect(normalizeFill('ＡＢＣ', DEFAULT_GRADING)).toBe('abc');
+  });
+
+  it('subjective requires self grade', () => {
+    const s = q({ type: 'subjective', answer: ['ref'], options: [] });
+    expect(grade(s, ['my answer'], DEFAULT_GRADING).correct).toBeNull();
+    expect(grade(s, ['x'], DEFAULT_GRADING, 'partial')).toEqual({ correct: false, ratio: 0.5 });
+  });
+});
+
+describe('shuffle lock keywords', () => {
+  const opts = (...t: string[]) => t.map((text, i) => ({ id: String(i), text }));
+  it('detects “以上/全对/A和B” patterns', () => {
+    expect(shouldLockOrder(opts('甲', '乙', '丙', '以上都对'))).toBe(true);
+    expect(shouldLockOrder(opts('甲', '乙', 'A和B', '都不是'))).toBe(true);
+    expect(shouldLockOrder(opts('x', 'y', 'All of the above'))).toBe(true);
+    expect(shouldLockOrder(opts('北京', '上海', '广州', '深圳'))).toBe(false);
+  });
+});
+
+describe('deriveStats (wrong book state machine + SRS)', () => {
+  const DAY = 86400_000;
+  const at = (t: number, correct: boolean | null, unsure = false, kind: Attempt['kind'] = 'practice') =>
+    ({ id: String(t), createdAt: t, correct, unsure, kind }) as Attempt;
+
+  it('enters on wrong, leaves after N consecutive correct', () => {
+    expect(deriveStats([at(1, false), at(2, true), at(3, true)], 3).inWrongBook).toBe(true);
+    expect(deriveStats([at(1, false), at(2, true), at(3, true), at(4, true)], 3).inWrongBook).toBe(false);
+  });
+
+  it('respects manual wrongDismissedAt and re-enters on newer wrong attempt', () => {
+    // 在 t=10 答错，在 t=20 手动移出错题本 → 重算后仍不在错题本
+    expect(deriveStats([at(10, false)], 3, 20).inWrongBook).toBe(false);
+    // 在 t=30 再次答错 → 重新进入错题本
+    expect(deriveStats([at(10, false), at(30, false)], 3, 20).inWrongBook).toBe(true);
+  });
+
+  it('computes SM-2 spaced repetition intervals', () => {
+    const s1 = deriveStats([at(1000, true)], 3);
+    expect(s1.reviewIntervalDays).toBe(1);
+    expect(s1.nextReviewAt).toBe(1000 + DAY);
+    const s2 = deriveStats([at(1000, true), at(1000 + DAY, true)], 3);
+    expect(s2.reviewIntervalDays).toBe(3);
+    const s3 = deriveStats([at(1000, true), at(1000 + DAY, true), at(1000 + 4 * DAY, false)], 3);
+    expect(s3.reviewIntervalDays).toBe(1);
+  });
+
+  it('unsure correct does not count toward streak', () => {
+    const s = deriveStats([at(1, false), at(2, true), at(3, true, true), at(4, true)], 2);
+    expect(s.inWrongBook).toBe(true);
+    expect(s.streak).toBe(1);
+  });
+
+  it('ignores memorize & ungraded, order independent', () => {
+    const s = deriveStats([at(3, true), at(1, false), at(2, null), at(4, false, false, 'memorize')], 1);
+    expect(s.total).toBe(2);
+    expect(s.inWrongBook).toBe(false);
+  });
+
+  it('computes study overview (today, streak, due)', () => {
+    const nowMs = new Date('2026-11-30T10:00:00Z').getTime();
+    const attempts = [at(nowMs - 2 * DAY, true), at(nowMs - DAY, false), at(nowMs - 1000, true), at(nowMs - 500, false)];
+    const stats: QuestionStat[] = [
+      { ...emptyStat('q1', 'b'), nextReviewAt: nowMs - 1000 },
+      { ...emptyStat('q2', 'b'), nextReviewAt: nowMs + DAY },
+    ];
+    const ov = computeStudyOverview(attempts, stats, nowMs);
+    expect(ov.todayCount).toBe(2);
+    expect(ov.todayCorrect).toBe(1);
+    expect(ov.streakDays).toBe(3);
+    expect(ov.dueCount).toBe(1);
+  });
+});
+
+describe('session selection (due & weak)', () => {
+  it('selects due questions ordered by earliest nextReviewAt', () => {
+    const nowMs = 10_000;
+    const qs = [q({ id: 'q1' }), q({ id: 'q2' }), q({ id: 'q3' })];
+    const stats = new Map<string, QuestionStat>([
+      ['q1', { ...emptyStat('q1', 'b'), nextReviewAt: 8_000 }],
+      ['q2', { ...emptyStat('q2', 'b'), nextReviewAt: 5_000 }],
+      ['q3', { ...emptyStat('q3', 'b'), nextReviewAt: 20_000 }],
+    ]);
+    const ids = selectQuestions(qs, [], stats, { chapterIds: null, tags: [], types: [], order: 'due', limit: 0 }, () => 0.5, nowMs);
+    expect(ids).toEqual(['q2', 'q1']);
+  });
+});
+
+describe('merge', () => {
+  it('takes newer updatedAt, adds missing', () => {
+    const existing = new Map([
+      ['1', { id: '1', updatedAt: 10, v: 'old' }],
+      ['2', { id: '2', updatedAt: 50, v: 'local-newer' }],
+    ]);
+    const r = mergeByUpdatedAt(
+      existing,
+      [
+        { id: '1', updatedAt: 20, v: 'new' },
+        { id: '2', updatedAt: 30, v: 'remote-older' },
+        { id: '3', updatedAt: 1, v: 'added' },
+      ],
+      (x) => x.id,
+    );
+    expect(r.toPut.map((x) => x.v)).toEqual(['new', 'added']);
+    expect([r.added, r.updated, r.skipped]).toEqual([1, 1, 1]);
+  });
+
+  it('appendMissing dedups', () => {
+    expect(appendMissing(new Set(['a']), [{ k: 'a' }, { k: 'b' }, { k: 'b' }], (x) => x.k)).toEqual([{ k: 'b' }]);
+  });
+});

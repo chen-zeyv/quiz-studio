@@ -1,0 +1,392 @@
+import JSZip from 'jszip';
+import { db } from '../db/schema';
+import {
+  QUESTION_TYPE_LABEL,
+  type Attempt,
+  type Bank,
+  type Chapter,
+  type MediaItem,
+  type Paper,
+  type Question,
+  type QuestionStat,
+  type Session,
+  type SourceFile,
+} from '../db/types';
+import { appendMissing, mergeByUpdatedAt } from '../core/merge';
+import { rebuildStats } from '../db/repo';
+import { parsedFromFields, type ParsedQuestion } from '../core/textParser';
+import { parseAnalysisSections } from '../core/analysis';
+import { letterOf } from '../core/shuffle';
+import { chapterPathName } from '../components/chapterUtils';
+
+export const QBANK_FORMAT = 'qbank';
+export const QBANK_VERSION = 1;
+
+const MAX_ZIP_ENTRIES = 5000;
+const MAX_DATA_JSON_CHARS = 50 * 1024 * 1024;
+const VALID_SHA256 = /^[0-9a-f]{64}$/;
+
+export interface QBankData {
+  format: typeof QBANK_FORMAT;
+  version: number;
+  exportedAt: number;
+  banks: Bank[];
+  chapters: Chapter[];
+  questions: Question[];
+  papers: Paper[];
+  attempts: Attempt[];
+  stats: QuestionStat[];
+  sessions: Session[];
+  sourceFiles?: SourceFile[];
+  media: { hash: string; mime: string }[];
+}
+
+const MEDIA_REF = /media:([0-9a-f]{64})/g;
+
+function referencedMedia(questions: Question[]): Set<string> {
+  const set = new Set<string>();
+  for (const q of questions) {
+    const text = [q.stem, q.analysis, ...q.options.map((o) => o.text), ...q.answer].join('\n');
+    for (const m of text.matchAll(MEDIA_REF)) set.add(m[1]);
+  }
+  return set;
+}
+
+function isValidRecord(item: unknown, requiredKeys: string[]): item is Record<string, unknown> {
+  if (!item || typeof item !== 'object') return false;
+  const r = item as Record<string, unknown>;
+  return requiredKeys.every((k) => typeof r[k] === 'string' && (r[k] as string).length > 0);
+}
+
+export async function collectData(bankIds: string[], includeProgress = true): Promise<{ data: QBankData; media: MediaItem[] }> {
+  const banks = (await db.banks.bulkGet(bankIds)).filter((b): b is Bank => !!b);
+  const ids = banks.map((b) => b.id);
+  const [chapters, questions, papers, sourceFiles] = await Promise.all([
+    db.chapters.where('bankId').anyOf(ids).toArray(),
+    db.questions.where('bankId').anyOf(ids).toArray(),
+    db.papers.where('bankId').anyOf(ids).toArray(),
+    db.sourceFiles.where('bankId').anyOf(ids).toArray(),
+  ]);
+  const [attempts, stats, sessions] = includeProgress
+    ? await Promise.all([
+        db.attempts.where('bankId').anyOf(ids).toArray(),
+        db.stats.where('bankId').anyOf(ids).toArray(),
+        db.sessions.where('bankId').anyOf(ids).toArray(),
+      ])
+    : [[], [], []];
+  const hashes = Array.from(referencedMedia(questions));
+  const media = (await db.media.bulkGet(hashes)).filter((m): m is MediaItem => !!m);
+  return {
+    data: {
+      format: QBANK_FORMAT,
+      version: QBANK_VERSION,
+      exportedAt: Date.now(),
+      banks,
+      chapters,
+      questions,
+      papers,
+      attempts,
+      stats,
+      sessions,
+      sourceFiles,
+      media: media.map((m) => ({ hash: m.hash, mime: m.mime })),
+    },
+    media,
+  };
+}
+
+export async function exportQBankZip(bankIds: string[], includeProgress = true): Promise<Blob> {
+  const { data, media } = await collectData(bankIds, includeProgress);
+  const zip = new JSZip();
+  zip.file(
+    'manifest.json',
+    JSON.stringify({ format: data.format, version: data.version, exportedAt: data.exportedAt, banks: data.banks.map((b) => b.name) }, null, 2),
+  );
+  zip.file('data.json', JSON.stringify(data));
+  const folder = zip.folder('media')!;
+  for (const m of media) folder.file(m.hash, m.blob);
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+}
+
+export async function exportJson(bankIds: string[], includeProgress = true): Promise<Blob> {
+  const { data } = await collectData(bankIds, includeProgress);
+  return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+}
+
+/** 导出为可读且可重新导入的 Markdown 题库文本 */
+export async function exportMarkdown(bankIds: string[]): Promise<Blob> {
+  const { data } = await collectData(bankIds, false);
+  const lines: string[] = [];
+
+  for (const bank of data.banks) {
+    lines.push(`# ${bank.name}`, '');
+    const chapters = data.chapters.filter((c) => c.bankId === bank.id);
+    const qs = data.questions.filter((q) => q.bankId === bank.id);
+    const qmap = new Map(qs.map((q) => [q.id, q]));
+
+    const topQs = qs.filter((q) => !q.parentId).sort((a, b) => a.createdAt - b.createdAt);
+    const byChapter = new Map<string, Question[]>();
+    for (const q of topQs) {
+      const chap = chapterPathName(chapters, q.chapterId);
+      const arr = byChapter.get(chap);
+      if (arr) arr.push(q);
+      else byChapter.set(chap, [q]);
+    }
+
+    let num = 0;
+    const formatOne = (q: Question, prefix: string) => {
+      const typeTag = QUESTION_TYPE_LABEL[q.type].replace(/题$/, '');
+      lines.push(`${prefix}[${typeTag}] ${q.stem}`);
+      if (q.type === 'single' || q.type === 'multiple') {
+        q.options.forEach((o, i) => lines.push(`${letterOf(i)}. ${o.text}`));
+        const ansLetters = q.options
+          .map((o, i) => (q.answer.includes(o.id) ? letterOf(i) : null))
+          .filter(Boolean)
+          .join('');
+        if (ansLetters) lines.push(`答案：${ansLetters}`);
+      } else if (q.type === 'judge') {
+        if (q.answer[0]) lines.push(`答案：${q.answer[0] === 'true' ? '对' : '错'}`);
+      } else if (q.type === 'fill') {
+        if (q.answer.length) lines.push(`答案：${q.answer.join('；')}`);
+      } else if (q.type === 'subjective') {
+        if (q.answer[0]) lines.push(`答案：${q.answer[0]}`);
+      }
+      if (q.analysis.trim()) lines.push(`解析：${q.analysis.trim()}`);
+      if (q.tags.length) lines.push(`标签：${q.tags.join(', ')}`);
+      if (q.difficulty !== 3) lines.push(`难度：${q.difficulty}`);
+    };
+
+    for (const [chap, list] of byChapter) {
+      if (chap && chap !== '未分类') lines.push(`## ${chap}`, '');
+      for (const q of list) {
+        num++;
+        formatOne(q, `${num}. `);
+        if (q.type === 'material') {
+          const children = qs
+            .filter((c) => c.parentId === q.id && qmap.has(c.id))
+            .sort((a, b) => a.createdAt - b.createdAt);
+          children.forEach((c, idx) => {
+            lines.push('');
+            formatOne(c, `(${idx + 1}) `);
+          });
+        }
+        lines.push('');
+      }
+    }
+  }
+
+  return new Blob([lines.join('\n').trim() + '\n'], { type: 'text/markdown;charset=utf-8' });
+}
+
+/** 导出考前「口诀与易错点速背清单」（Markdown，可直接阅读或打印） */
+export async function exportCramSheetMarkdown(bankId: string): Promise<Blob> {
+  const { data } = await collectData([bankId], false);
+  const bank = data.banks[0];
+  if (!bank) throw new Error('题库不存在');
+  const chapters = data.chapters;
+  const qs = data.questions.filter((q) => q.type !== 'material').sort((a, b) => a.createdAt - b.createdAt);
+
+  const lines: string[] = [
+    `# ${bank.name} · 考前口诀与易错点速背清单`,
+    '',
+    `> 共 ${qs.length} 题 · 导出时间：${new Date().toLocaleString()}`,
+    '',
+  ];
+
+  const byChapter = new Map<string, Question[]>();
+  for (const q of qs) {
+    const chap = chapterPathName(chapters, q.chapterId);
+    const arr = byChapter.get(chap);
+    if (arr) arr.push(q);
+    else byChapter.set(chap, [q]);
+  }
+
+  let num = 0;
+  for (const [chap, list] of byChapter) {
+    if (chap && chap !== '未分类') lines.push(`## ${chap}`, '');
+    for (const q of list) {
+      num++;
+      const parsed = parseAnalysisSections(q.analysis);
+      const term = parsed.sections.find((s) => s.kind === 'term')?.text;
+      const mnemonic = parsed.sections.find((s) => s.kind === 'mnemonic')?.text;
+      const pitfall = parsed.sections.find((s) => s.kind === 'pitfall')?.text;
+      let ansText = '';
+      if (q.type === 'single' || q.type === 'multiple') {
+        ansText = q.options
+          .map((o, i) => (q.answer.includes(o.id) ? `${letterOf(i)}. ${o.text}` : null))
+          .filter(Boolean)
+          .join('；');
+      } else if (q.type === 'judge') {
+        ansText = q.answer[0] === 'true' ? '正确 √' : q.answer[0] === 'false' ? '错误 ×' : '';
+      } else if (q.type === 'fill') {
+        ansText = q.answer.join('；');
+      } else if (q.type === 'subjective') {
+        ansText = q.answer[0] ?? '';
+      }
+
+      const stemShort = q.stem.replace(/\s+/g, ' ').trim();
+      lines.push(`### ${num}. ${stemShort}`);
+      if (ansText) lines.push(`- **答案**：${ansText}`);
+      if (term) lines.push(`- **考点**：${term}`);
+      if (mnemonic) lines.push(`- **口诀**：${mnemonic}`);
+      if (pitfall) lines.push(`- **易错点**：${pitfall}`);
+      if (!term && !mnemonic && !pitfall && parsed.body) lines.push(`- **要点**：${parsed.body.replace(/\s+/g, ' ').slice(0, 140)}`);
+      lines.push('');
+    }
+  }
+
+  return new Blob([lines.join('\n').trim() + '\n'], { type: 'text/markdown;charset=utf-8' });
+}
+
+export interface MergeReport {
+  banks: number;
+  questionsAdded: number;
+  questionsUpdated: number;
+  attemptsAdded: number;
+  mediaAdded: number;
+}
+
+/** 增量合并导入（§9-1）：同 id 取更新者；作答日志按 id 去重追加；带基础结构校验；最后重算统计 */
+export async function mergeData(data: QBankData, mediaFiles: Map<string, Blob> = new Map()): Promise<MergeReport> {
+  if (!data || typeof data !== 'object' || data.format !== QBANK_FORMAT) throw new Error('不是有效的 qbank 数据文件');
+  if (typeof data.version !== 'number' || !Number.isInteger(data.version) || data.version < 1) {
+    throw new Error('数据文件版本号无效');
+  }
+  if (data.version > QBANK_VERSION) throw new Error('数据文件版本过新，请升级软件后再导入');
+
+  const validBanks = (Array.isArray(data.banks) ? data.banks : []).filter((b) => isValidRecord(b, ['id', 'name']));
+  const validChapters = (Array.isArray(data.chapters) ? data.chapters : []).filter((c) => isValidRecord(c, ['id', 'bankId', 'name']));
+  const validQuestions = (Array.isArray(data.questions) ? data.questions : []).filter((q) => isValidRecord(q, ['id', 'bankId', 'type']));
+  const validPapers = (Array.isArray(data.papers) ? data.papers : []).filter((p) => isValidRecord(p, ['id', 'bankId', 'name']));
+  const validSourceFiles = (Array.isArray(data.sourceFiles) ? data.sourceFiles : []).filter((f) => isValidRecord(f, ['id', 'bankId', 'name']));
+  const validSessions = (Array.isArray(data.sessions) ? data.sessions : []).filter((s) => isValidRecord(s, ['id', 'bankId']));
+  const validAttempts = (Array.isArray(data.attempts) ? data.attempts : []).filter((a) => isValidRecord(a, ['id', 'questionId', 'bankId']));
+  const validStats = (Array.isArray(data.stats) ? data.stats : []).filter((s) => isValidRecord(s, ['questionId', 'bankId']));
+  const validMedia = (Array.isArray(data.media) ? data.media : []).filter((m) => isValidRecord(m, ['hash']) && VALID_SHA256.test(m.hash));
+
+  const report: MergeReport = { banks: 0, questionsAdded: 0, questionsUpdated: 0, attemptsAdded: 0, mediaAdded: 0 };
+  const touchedQuestions = new Set<string>();
+
+  await db.transaction(
+    'rw',
+    [db.banks, db.chapters, db.questions, db.papers, db.attempts, db.stats, db.sessions, db.media, db.sourceFiles],
+    async () => {
+      const mapOf = async <T,>(table: { bulkGet(keys: string[]): Promise<(T | undefined)[]> }, items: T[], key: (t: T) => string) => {
+        const got = await table.bulkGet(items.map(key));
+        const m = new Map<string, T>();
+        got.forEach((g) => g && m.set(key(g), g));
+        return m;
+      };
+
+      const banks = mergeByUpdatedAt(await mapOf(db.banks, validBanks, (b) => b.id), validBanks, (b) => b.id);
+      await db.banks.bulkPut(banks.toPut);
+      report.banks = validBanks.length;
+
+      const chapters = mergeByUpdatedAt(await mapOf(db.chapters, validChapters, (c) => c.id), validChapters, (c) => c.id);
+      await db.chapters.bulkPut(chapters.toPut);
+
+      const questions = mergeByUpdatedAt(await mapOf(db.questions, validQuestions, (q) => q.id), validQuestions, (q) => q.id);
+      await db.questions.bulkPut(questions.toPut);
+      report.questionsAdded = questions.added;
+      report.questionsUpdated = questions.updated;
+
+      const papers = mergeByUpdatedAt(await mapOf(db.papers, validPapers, (p) => p.id), validPapers, (p) => p.id);
+      await db.papers.bulkPut(papers.toPut);
+
+      if (validSourceFiles.length) {
+        const sfs = mergeByUpdatedAt(await mapOf(db.sourceFiles, validSourceFiles, (f) => f.id), validSourceFiles, (f) => f.id);
+        await db.sourceFiles.bulkPut(sfs.toPut);
+      }
+
+      const sessions = mergeByUpdatedAt(await mapOf(db.sessions, validSessions, (s) => s.id), validSessions, (s) => s.id);
+      await db.sessions.bulkPut(sessions.toPut);
+
+      const existingAttemptIds = new Set(
+        (await db.attempts.bulkGet(validAttempts.map((a) => a.id))).filter((a): a is Attempt => !!a).map((a) => a.id),
+      );
+      const newAttempts = appendMissing(existingAttemptIds, validAttempts, (a) => a.id);
+      await db.attempts.bulkAdd(newAttempts);
+      report.attemptsAdded = newAttempts.length;
+      newAttempts.forEach((a) => touchedQuestions.add(a.questionId));
+
+      // 星标 / 笔记等用户字段按 updatedAt 合并，统计数字稍后由日志重算
+      const stats = mergeByUpdatedAt(await mapOf(db.stats, validStats, (s) => s.questionId), validStats, (s) => s.questionId);
+      await db.stats.bulkPut(stats.toPut);
+      stats.toPut.forEach((s) => touchedQuestions.add(s.questionId));
+
+      for (const m of validMedia) {
+        const blob = mediaFiles.get(m.hash);
+        if (!blob || (await db.media.get(m.hash))) continue;
+        await db.media.put({ hash: m.hash, mime: m.mime || 'application/octet-stream', blob: new Blob([blob], { type: m.mime }), createdAt: Date.now() });
+        report.mediaAdded++;
+      }
+    },
+  );
+
+  await rebuildStats(Array.from(touchedQuestions));
+  return report;
+}
+
+export async function importQBankZip(file: Blob): Promise<MergeReport> {
+  const zip = await JSZip.loadAsync(file);
+  const allEntries = Object.keys(zip.files);
+  if (allEntries.length > MAX_ZIP_ENTRIES) {
+    throw new Error(`压缩包条目过多（超过 ${MAX_ZIP_ENTRIES} 个），已拒绝导入`);
+  }
+  const dataFile = zip.file('data.json');
+  if (!dataFile) throw new Error('压缩包中缺少 data.json');
+  const rawJson = await dataFile.async('string');
+  if (rawJson.length > MAX_DATA_JSON_CHARS) {
+    throw new Error('data.json 体积超过 50 MB 上限，已拒绝导入');
+  }
+  const data = JSON.parse(rawJson) as QBankData;
+  const media = new Map<string, Blob>();
+  const entries = zip.folder('media');
+  if (entries) {
+    const tasks: Promise<void>[] = [];
+    entries.forEach((path, entry) => {
+      // 仅接受合法 SHA-256 哈希文件，防止路径遍历或异常文件混入
+      if (!entry.dir && VALID_SHA256.test(path)) {
+        tasks.push(entry.async('blob').then((b) => void media.set(path, b)));
+      }
+    });
+    await Promise.all(tasks);
+  }
+  return mergeData(data, media);
+}
+
+/**
+ * 简易 JSON 题目数组：
+ * [{ "type": "单选", "stem": "...", "options": ["..",".."], "answer": "B", "analysis": "", "chapter": "第一章/第一节", "tags": ["a"], "difficulty": 2 }]
+ */
+export function simpleJsonToParsed(list: unknown[]): ParsedQuestion[] {
+  return list.map((raw, i) => {
+    const r = (raw ?? {}) as Record<string, unknown>;
+    const answer = Array.isArray(r.answer) ? (r.answer as unknown[]).join('；') : String(r.answer ?? '');
+    return parsedFromFields({
+      type: String(r.type ?? ''),
+      stem: String(r.stem ?? r.question ?? r['题干'] ?? ''),
+      options: Array.isArray(r.options) ? (r.options as unknown[]).map(String) : [],
+      answer,
+      analysis: String(r.analysis ?? r['解析'] ?? ''),
+      tags: Array.isArray(r.tags) ? (r.tags as unknown[]).join(',') : String(r.tags ?? ''),
+      difficulty: (r.difficulty as number) ?? 3,
+      chapterPath: String(r.chapter ?? '')
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      line: i + 1,
+    });
+  });
+}
+
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

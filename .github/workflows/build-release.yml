@@ -1,0 +1,139 @@
+name: 打包全平台安装包 (Windows EXE / Android APK / PWA)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows (.exe / .msi)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: 安装前端依赖
+        run: npm ci
+
+      - name: 生成 Windows 应用图标
+        shell: pwsh
+        run: |
+          magick -background none -density 384 public/icon.svg -resize 1024x1024 app-icon.png
+          npx --yes @tauri-apps/cli@^2 icon app-icon.png
+
+      - name: 构建 Tauri Windows 安装包
+        run: npx --yes @tauri-apps/cli@^2 build
+
+      - name: 归集 Windows 产物
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path win-out | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe win-out/ -ErrorAction SilentlyContinue
+          Copy-Item src-tauri/target/release/bundle/msi/*.msi win-out/ -ErrorAction SilentlyContinue
+          if (Test-Path src-tauri/target/release/quiz-studio.exe) {
+            Copy-Item src-tauri/target/release/quiz-studio.exe win-out/QuizStudio-portable.exe
+          }
+          Get-ChildItem win-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quiz-studio-windows-exe
+          path: win-out/*
+
+  build-android:
+    name: Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 安装依赖并构建前端
+        run: |
+          npm ci
+          npm run build
+
+      - name: 初始化 Capacitor Android 工程
+        run: |
+          npm install --no-save @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
+          npx cap add android
+          mkdir -p assets
+          convert -background none -density 384 public/icon.svg -resize 1024x1024 assets/icon-only.png || true
+          cp assets/icon-only.png assets/icon-foreground.png || true
+          npx --yes @capacitor/assets generate --android || true
+          npx cap sync android
+
+      - name: 编译 Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          mkdir -p ../android-out
+          cp app/build/outputs/apk/debug/app-debug.apk ../android-out/QuizStudio-android.apk
+          ls -lh ../android-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quiz-studio-android-apk
+          path: android-out/*
+
+  build-pwa:
+    name: PWA Web 发布包 (.zip)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 测试并构建
+        run: |
+          npm ci
+          npm test
+          npm run build
+          mkdir -p pwa-out
+          (cd dist && zip -rq ../pwa-out/QuizStudio-pwa-web.zip .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quiz-studio-pwa-web
+          path: pwa-out/*
+
+  publish-release:
+    name: 发布 GitHub Release
+    needs: [build-windows, build-android, build-pwa]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+
+      - name: 上传安装包到 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" all-artifacts/*/* --title "刷题工作台 $TAG" --notes "包含 Windows (.exe/.msi/便携版)、Android (.apk) 与 PWA 离线网页包。" --clobber || \
+          gh release upload "$TAG" all-artifacts/*/* --clobber

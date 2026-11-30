@@ -1,0 +1,9 @@
+{
+  "appId": "com.quizstudio.app",
+  "appName": "刷题工作台",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#f5f6f8"
+  }
+}

@@ -1,0 +1,437 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Ban, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp, RotateCcw, Sparkles, X } from 'lucide-react';
+import { QUESTION_TYPE_LABEL, type Option, type Question, type SelfGrade } from '../db/types';
+import { letterOf } from '../core/shuffle';
+import { blankAlternatives } from '../core/grading';
+import { parseAnalysisSections, SECTION_ORDER, type AnalysisSection } from '../core/analysis';
+import { RichText } from './RichText';
+import { Badge, Textarea, cx } from './ui';
+
+export interface QuestionViewProps {
+  question: Question;
+  parent?: Question | null;
+  /** 选项显示顺序（option id 列表） */
+  order?: string[];
+  response: string[];
+  onChange?: (r: string[]) => void;
+  /** 显示对错与答案 */
+  reveal: boolean;
+  /** 显示解析（默认随 reveal） */
+  showAnalysis?: boolean;
+  /**
+   * 解析默认是否展开（默认 true）。
+   * 答错时展开、答对时折叠：由调用方按判分结果传入。
+   */
+  analysisDefaultOpen?: boolean;
+  /** 背题口诀速背模式：有结构化分块时优先聚焦展示考点/口诀/易错点，正文按需展开 */
+  compactMemorize?: boolean;
+  /** 切题方向，用于左右滑入微动效 */
+  slideDir?: 'next' | 'prev';
+  disabled?: boolean;
+  eliminated?: Set<string>;
+  onToggleEliminate?: (optionId: string) => void;
+  selfGrade?: SelfGrade | null;
+  onSelfGrade?: (g: SelfGrade) => void;
+  index?: number;
+  fontSize?: number;
+}
+
+export function orderedOptions(q: Question, order?: string[]): Option[] {
+  if (!order || order.length !== q.options.length) return q.options;
+  const map = new Map(q.options.map((o) => [o.id, o]));
+  const out = order.map((id) => map.get(id)).filter((o): o is Option => !!o);
+  return out.length === q.options.length ? out : q.options;
+}
+
+/** 正确答案的可读文本（按当前显示顺序的字母） */
+export function answerLabel(q: Question, order?: string[]): string {
+  switch (q.type) {
+    case 'single':
+    case 'multiple': {
+      const opts = orderedOptions(q, order);
+      return opts
+        .map((o, i) => (q.answer.includes(o.id) ? letterOf(i) : null))
+        .filter(Boolean)
+        .join('');
+    }
+    case 'judge':
+      return q.answer[0] === 'true' ? '正确 √' : '错误 ×';
+    case 'fill':
+      return q.answer.map((a, i) => `(${i + 1}) ${blankAlternatives(a).join(' / ')}`).join('　');
+    default:
+      return '';
+  }
+}
+
+export function QuestionView({
+  question: q,
+  parent,
+  order,
+  response,
+  onChange,
+  reveal,
+  showAnalysis,
+  analysisDefaultOpen = true,
+  compactMemorize = false,
+  slideDir = 'next',
+  disabled,
+  eliminated,
+  onToggleEliminate,
+  selfGrade,
+  onSelfGrade,
+  index,
+  fontSize = 16,
+}: QuestionViewProps) {
+  const [materialOpen, setMaterialOpen] = useState(true);
+  const [showFullInCompact, setShowFullInCompact] = useState(false);
+  const locked = disabled || reveal;
+  const analysisVisible = showAnalysis ?? reveal;
+
+  useEffect(() => {
+    setShowFullInCompact(false);
+  }, [q.id, compactMemorize]);
+
+  // ── 乱序字母对照映射（原序字母 → 当前显示字母） ──
+  const displayedOptions = useMemo(() => orderedOptions(q, order), [q, order]);
+  const shuffleMapping = useMemo(() => {
+    if (q.type !== 'single' && q.type !== 'multiple') return null;
+    if (!order || order.length !== q.options.length) return null;
+    const isShuffled = order.some((id, i) => q.options[i]?.id !== id);
+    if (!isShuffled) return null;
+    const curIndexOf = new Map(displayedOptions.map((o, i) => [o.id, i]));
+    const origIndexOf = new Map(q.options.map((o, i) => [o.id, i]));
+    const pairs = q.options.map((o, origIdx) => {
+      const curIdx = curIndexOf.get(o.id) ?? origIdx;
+      return { orig: letterOf(origIdx), cur: letterOf(curIdx) };
+    });
+    return { pairs, origIndexOf };
+  }, [q, order, displayedOptions]);
+
+  // ── 解析：结构化分块 + 长解析折叠 ──
+  const analysisText = q.analysis.trim();
+  const parsed = useMemo(() => parseAnalysisSections(analysisText), [analysisText]);
+  /** 按固定顺序渲染：考点 → 记忆口诀 → 易错点 → 举一反三；内容为空的分类不渲染 */
+  const orderedSections = useMemo(() => {
+    const byKind = new Map(parsed.sections.map((s) => [s.kind, s]));
+    return SECTION_ORDER.map((kind) => byKind.get(kind)).filter((s): s is AnalysisSection => !!s && s.text.trim() !== '');
+  }, [parsed]);
+  const hasMnemonic = orderedSections.some((s) => s.kind === 'mnemonic');
+  const nonEmptyLines = analysisText === '' ? 0 : analysisText.split('\n').filter((l) => l.trim() !== '').length;
+  /** 长解析判定：字数超 220 或非空行数超 4 */
+  const isLongAnalysis = analysisText.length > 220 || nonEmptyLines > 4;
+  const hasAnalysisBody = parsed.body.trim() !== '';
+  /** 有正文或有任意分块，才认为“有解析内容”（空模板不算） */
+  const hasAnalysisContent = hasAnalysisBody || orderedSections.length > 0;
+  /** 口诀速背精简态：开启 compactMemorize 且本题存在结构化分块时生效 */
+  const compactActive = compactMemorize && orderedSections.length > 0 && !showFullInCompact;
+  /** 长解析且有内容即可折叠：纯结构化（只有卡片没有正文）同样遵守答对默认折叠 */
+  const collapsible = !compactActive && isLongAnalysis && hasAnalysisContent;
+
+  const [analysisOpen, setAnalysisOpen] = useState(analysisDefaultOpen);
+  useEffect(() => {
+    setAnalysisOpen(analysisDefaultOpen);
+  }, [q.id, analysisDefaultOpen]);
+  const collapsedPreview = collapsible && !analysisOpen;
+  const toggleAnalysis = () => setAnalysisOpen((v) => !v);
+  const toggleLabel = analysisOpen ? '收起' : hasMnemonic ? '展开全文（含口诀）' : '展开全文';
+
+  const pick = (id: string) => {
+    if (locked || !onChange) return;
+    if (q.type === 'multiple') onChange(response.includes(id) ? response.filter((r) => r !== id) : [...response, id]);
+    else onChange([id]);
+  };
+
+  return (
+    <div className={cx(slideDir === 'prev' ? 'animate-slide-prev' : 'animate-slide-next', 'space-y-4')} style={{ fontSize }}>
+      {parent && (
+        <div className="rounded-theme border border-line bg-surface2">
+          <button type="button" className="flex w-full items-center gap-1.5 px-4 py-2 text-sm font-medium text-muted" onClick={() => setMaterialOpen((v) => !v)}>
+            {materialOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />} 材料
+          </button>
+          {materialOpen && (
+            <div className="max-h-[45vh] overflow-y-auto px-4 pb-3">
+              <RichText text={parent.stem} />
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-start gap-2">
+        {index !== undefined && <span className="mt-[0.15em] shrink-0 font-semibold text-primary">{index + 1}.</span>}
+        <div className="min-w-0 flex-1">
+          <Badge tone="primary" className="mb-1.5 mr-2 align-middle">
+            {QUESTION_TYPE_LABEL[q.type]}
+          </Badge>
+          <RichText text={q.stem} />
+        </div>
+      </div>
+
+      {(q.type === 'single' || q.type === 'multiple') && (
+        <div className="space-y-2">
+          {displayedOptions.map((o, i) => {
+            const selected = response.includes(o.id);
+            const isAnswer = q.answer.includes(o.id);
+            const elim = eliminated?.has(o.id) && !reveal;
+            const origIdx = shuffleMapping?.origIndexOf.get(o.id);
+            let state = 'border-line bg-surface hover:border-primary/40 hover:bg-bg/50';
+            if (selected && !reveal) state = 'border-primary bg-primary-soft/75 ring-2 ring-primary/15';
+            if (reveal && isAnswer) state = 'border-ok/80 bg-ok-soft';
+            if (reveal && selected && !isAnswer) state = 'border-bad/80 bg-bad-soft';
+            if (reveal && !isAnswer && !selected) state = 'border-line/70 bg-surface opacity-60';
+            return (
+              <div
+                key={o.id}
+                role="button"
+                tabIndex={-1}
+                data-locked={locked ? 'true' : 'false'}
+                style={{ '--opt-i': i } as React.CSSProperties}
+                onClick={() => pick(o.id)}
+                onContextMenu={(e) => {
+                  if (!onToggleEliminate || reveal) return;
+                  e.preventDefault();
+                  onToggleEliminate(o.id);
+                }}
+                className={cx(
+                  'option-item animate-option-in group flex min-h-[52px] items-center gap-3.5 rounded-xl border px-4 py-3',
+                  !locked && 'cursor-pointer',
+                  selected && !reveal && 'animate-select-pulse',
+                  state,
+                  elim && 'option-eliminated',
+                )}
+                title={!reveal && onToggleEliminate ? '右键或点右侧图标：排除 / 恢复此选项' : undefined}
+              >
+                <span
+                  className={cx(
+                    'flex h-7 w-7 shrink-0 items-center justify-center border text-[0.82em] font-semibold transition-all duration-150',
+                    q.type === 'multiple' ? 'rounded-lg' : 'rounded-full',
+                    selected && !reveal && 'scale-105 border-primary bg-primary text-primary-fg',
+                    reveal && isAnswer && 'animate-pop border-ok bg-ok text-white',
+                    reveal && selected && !isAnswer && 'animate-pop border-bad bg-bad text-white',
+                    !selected && !(reveal && isAnswer) && 'border-line bg-bg/70 text-muted',
+                  )}
+                >
+                  {reveal && isAnswer ? <Check size={14} /> : reveal && selected ? <X size={14} /> : letterOf(i)}
+                </span>
+                <div className="option-text min-w-0 flex-1">
+                  <RichText text={o.text} inline />
+                </div>
+                {!reveal && onToggleEliminate && (
+                  <button
+                    type="button"
+                    title={elim ? '恢复此选项' : '排除此选项'}
+                    aria-label={elim ? '恢复此选项' : '排除此选项'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleEliminate(o.id);
+                    }}
+                    className={cx(
+                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-surface2 hover:text-fg',
+                      elim ? 'opacity-100' : 'opacity-50 sm:opacity-0 sm:group-hover:opacity-100',
+                    )}
+                  >
+                    {elim ? <RotateCcw size={14} /> : <Ban size={14} />}
+                  </button>
+                )}
+                {reveal && origIdx !== undefined && origIdx !== i && (
+                  <span className="shrink-0 rounded bg-surface2 px-1.5 py-0.5 text-[11px] text-muted tabular-nums" title="该选项在原题中的字母序号">
+                    原{letterOf(origIdx)}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {q.type === 'judge' && (
+        <div className="flex gap-3">
+          {[
+            ['true', '正确', '√'],
+            ['false', '错误', '×'],
+          ].map(([v, label, mark], i) => {
+            const selected = response[0] === v;
+            const isAnswer = q.answer[0] === v;
+            return (
+              <button
+                key={v}
+                type="button"
+                disabled={locked}
+                onClick={() => pick(v)}
+                className={cx(
+                  'flex min-w-32 items-center justify-center gap-2 rounded-theme border px-6 py-3 font-medium transition',
+                  selected && !reveal && 'border-primary bg-primary-soft text-primary',
+                  reveal && isAnswer && 'border-ok bg-ok-soft text-ok',
+                  reveal && selected && !isAnswer && 'border-bad bg-bad-soft text-bad',
+                  !selected && !(reveal && isAnswer) && 'border-line hover:bg-surface2',
+                )}
+              >
+                <span className="text-xs text-muted">{i + 1}</span> {mark} {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {q.type === 'fill' && (
+        <div className="space-y-2">
+          {q.answer.map((ans, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <span className="w-14 shrink-0 text-[0.85em] text-muted">第 {i + 1} 空</span>
+              <input
+                value={response[i] ?? ''}
+                disabled={locked}
+                data-fill-index={i}
+                onChange={(e) => {
+                  const next = q.answer.map((_, j) => response[j] ?? '');
+                  next[i] = e.target.value;
+                  onChange?.(next);
+                }}
+                className="h-10 min-w-48 flex-1 rounded-theme border border-line bg-surface px-3 text-[0.95em] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-80"
+                placeholder="输入答案"
+              />
+              {reveal && <span className="text-[0.85em] text-ok">答案：{blankAlternatives(ans).join(' / ')}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {q.type === 'subjective' && (
+        <div className="space-y-3">
+          <Textarea
+            rows={6}
+            value={response[0] ?? ''}
+            disabled={locked}
+            onChange={(e) => onChange?.([e.target.value])}
+            placeholder="写下你的作答（可留空，直接查看参考答案后自评）"
+            className="text-[0.95em]"
+          />
+          {reveal && (
+            <div className="rounded-theme border border-ok/40 bg-ok-soft/60 px-4 py-3">
+              <div className="mb-1 text-[0.85em] font-semibold text-ok">参考答案</div>
+              <RichText text={q.answer[0] || '（未提供参考答案）'} />
+            </div>
+          )}
+          {reveal && onSelfGrade && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted">对照参考答案自评：</span>
+              {(
+                [
+                  ['right', '完全掌握', 'ok'],
+                  ['partial', '部分正确', 'warn'],
+                  ['wrong', '没答出', 'bad'],
+                ] as const
+              ).map(([g, label, tone]) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => onSelfGrade(g)}
+                  className={cx(
+                    'rounded-full border px-3 py-1 text-sm transition',
+                    selfGrade === g
+                      ? tone === 'ok'
+                        ? 'border-ok bg-ok text-white'
+                        : tone === 'warn'
+                          ? 'border-warn bg-warn text-white'
+                          : 'border-bad bg-bad text-white'
+                      : 'border-line hover:bg-surface2',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {reveal && (q.type === 'single' || q.type === 'multiple' || q.type === 'judge') && (
+        <div className="text-[0.9em]">
+          <span className="text-muted">正确答案：</span>
+          <span className="font-semibold text-ok">{answerLabel(q, order)}</span>
+        </div>
+      )}
+
+      {/* 解析：支持口诀速背精简视图、长解析折叠、结构化分块与乱序字母智能对照 */}
+      {analysisVisible && hasAnalysisContent && (
+        <div className="animate-expand-in rounded-xl border border-line/90 bg-bg/65 px-4 py-3.5">
+          <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[0.85em] font-semibold text-primary">
+            <span className="inline-flex items-center gap-1.5">
+              {compactActive ? <Sparkles size={14} /> : <BookOpen size={14} />}
+              {compactActive ? '速背要点' : '解析'}
+            </span>
+            {shuffleMapping && (
+              <span className="ml-auto flex flex-wrap items-center gap-1 text-[0.78em] font-normal text-muted">
+                <span>乱序对照：</span>
+                {shuffleMapping.pairs.map((p) => (
+                  <span key={p.orig} className="rounded bg-surface/80 px-1.5 py-0.5 font-mono text-[11px] text-fg">
+                    原{p.orig}→现{p.cur}
+                  </span>
+                ))}
+              </span>
+            )}
+          </div>
+
+          {/* 正文：口诀速背模式下隐藏冗长正文，仅聚焦结构化分块 */}
+          {!compactActive && hasAnalysisBody && (
+            <div className="relative">
+              <div className={cx(collapsedPreview && 'max-h-[4.8em] overflow-hidden')}>
+                <RichText text={parsed.body} />
+              </div>
+              {collapsedPreview && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-primary-soft/80 to-transparent" />}
+            </div>
+          )}
+
+          {/* 结构化分块：考点 → 记忆口诀 → 易错点 → 举一反三 */}
+          {!collapsedPreview && orderedSections.length > 0 && (
+            <div className={cx('space-y-1', !compactActive && hasAnalysisBody && 'mt-1.5 border-t border-line/50 pt-1.5')}>
+              {orderedSections.map((s) => (
+                <AnalysisSectionRow key={s.kind} section={s} />
+              ))}
+            </div>
+          )}
+
+          {compactActive && hasAnalysisBody && (
+            <button
+              type="button"
+              onClick={() => setShowFullInCompact(true)}
+              className="mt-2 inline-flex items-center gap-1 text-[0.85em] font-medium text-primary hover:underline"
+            >
+              <ChevronDown size={14} /> 查看完整解析正文
+            </button>
+          )}
+
+          {collapsible && (
+            <button
+              type="button"
+              onClick={toggleAnalysis}
+              className="mt-2 inline-flex items-center gap-1 text-[0.85em] font-medium text-primary hover:underline"
+            >
+              {analysisOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              {toggleLabel}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 结构化解析的一行：左侧细线 + 短标签 + 内容，保持紧凑，不再用独立卡片 */
+const SECTION_TONE: Record<AnalysisSection['kind'], { pill: string; wrap: string }> = {
+  term: { pill: 'bg-primary-soft text-primary', wrap: 'bg-surface/80' },
+  mnemonic: { pill: 'bg-primary-soft text-primary ring-1 ring-primary/20', wrap: 'border border-primary/20 bg-surface' },
+  pitfall: { pill: 'bg-warn-soft text-warn', wrap: 'bg-warn-soft/35' },
+  extend: { pill: 'bg-surface2 text-muted', wrap: 'bg-surface/70' },
+};
+
+function AnalysisSectionRow({ section }: { section: AnalysisSection }) {
+  const tone = SECTION_TONE[section.kind];
+  return (
+    <div className={cx('flex items-start gap-2.5 rounded-xl px-3 py-2', tone.wrap)}>
+      <span className={cx('mt-0.5 shrink-0 rounded-md px-2 py-0.5 text-[0.74em] font-bold leading-none', tone.pill)}>{section.title}</span>
+      <div className={cx('min-w-0 flex-1 text-[0.93em]', section.kind === 'mnemonic' && 'font-semibold text-fg')}>
+        <RichText text={section.text} className="[&_p]:my-0 [&_p]:leading-6" />
+      </div>
+    </div>
+  );
+}

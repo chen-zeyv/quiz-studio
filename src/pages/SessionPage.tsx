@@ -1,0 +1,906 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Clock,
+  Flame,
+  History,
+  LayoutGrid,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Pencil,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Star,
+  StickyNote,
+  X,
+} from 'lucide-react';
+import { db } from '../db/schema';
+import { DEFAULT_GRADING, type Attempt, type GradingRules, type Question, type SelfGrade, type Session } from '../db/types';
+import { getGrading, rebuildStats, recordAttempt, saveNote, saveSession, toggleStar } from '../db/repo';
+import { grade, isAnswered, type GradeResult } from '../core/grading';
+import { computeResult, formatDuration } from '../core/result';
+import { uid } from '../core/id';
+import { useUI } from '../store/ui';
+import { QuestionView, answerLabel } from '../components/QuestionView';
+import { QuestionEditor } from '../components/QuestionEditor';
+import { Badge, Button, EmptyState, IconButton, Kbd, Textarea, confirmDialog, cx, toast } from '../components/ui';
+
+const snapshotOf = (q: Question) => ({ stem: q.stem, options: q.options, answer: q.answer, type: q.type });
+
+export function SessionPage({ sessionId }: { sessionId: string }) {
+  const { navigate, prefs, setPrefs } = useUI();
+  const [s, setS] = useState<Session | null>(null);
+  const [rules, setRules] = useState<GradingRules>(DEFAULT_GRADING);
+  const [missing, setMissing] = useState(false);
+  const [eliminated, setEliminated] = useState<Record<string, string[]>>({});
+  const [lastAttempt, setLastAttempt] = useState<Record<string, string>>({});
+  const [cardOpen, setCardOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
+  const [editing, setEditing] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [compactMemorize, setCompactMemorize] = useState(false);
+  const [combo, setCombo] = useState(0);
+  const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
+
+  const sRef = useRef<Session | null>(null);
+  sRef.current = s;
+  const dirty = useRef(false);
+  const finished = useRef(false);
+  const enterAt = useRef(Date.now());
+  const autoNextTimer = useRef<number | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+
+  const clearAutoNext = useCallback(() => {
+    if (autoNextTimer.current !== null) {
+      window.clearTimeout(autoNextTimer.current);
+      autoNextTimer.current = null;
+    }
+  }, []);
+
+  // ── 加载会话 ──
+  useEffect(() => {
+    (async () => {
+      const ss = await db.sessions.get(sessionId);
+      if (!ss) return setMissing(true);
+      if (ss.status === 'finished') return navigate({ name: 'result', sessionId });
+      setS({ ...ss, elapsedSec: ss.elapsedSec ?? 0 });
+      setRules(await getGrading(ss.bankId, ss.paperId));
+      enterAt.current = Date.now();
+    })();
+  }, [sessionId, navigate]);
+
+  // ── 自动保存草稿（断点续刷 / 模考中途退出恢复） ──
+  const flush = useCallback(() => {
+    if (dirty.current && sRef.current && !finished.current) {
+      dirty.current = false;
+      saveSession(sRef.current);
+    }
+  }, []);
+  useEffect(() => {
+    const t = setInterval(flush, 800);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      clearInterval(t);
+      clearAutoNext();
+      window.removeEventListener('beforeunload', flush);
+      flush();
+    };
+  }, [flush, clearAutoNext]);
+
+  const update = useCallback((fn: (cur: Session) => Session) => {
+    setS((cur) => (cur ? fn(cur) : cur));
+    dirty.current = true;
+  }, []);
+
+  // ── 题目（实时查询：原地改题后立即生效） ──
+  const qmap = useLiveQuery(async () => {
+    if (!s) return null;
+    const qs = (await db.questions.bulkGet(s.questionIds)).filter((q): q is Question => !!q);
+    const parentIds = Array.from(new Set(qs.map((q) => q.parentId).filter((x): x is string => !!x)));
+    const parents = (await db.questions.bulkGet(parentIds)).filter((q): q is Question => !!q);
+    return new Map([...qs, ...parents].map((q) => [q.id, q]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s?.id]);
+
+  const idx = s?.current ?? 0;
+  const qid = s?.questionIds[idx] ?? '';
+  const q = qmap?.get(qid);
+  const parent = q?.parentId ? qmap?.get(q.parentId) : null;
+  const stat = useLiveQuery(() => (qid ? db.stats.get(qid) : undefined), [qid]);
+  const history = useLiveQuery(
+    () => (qid && s?.kind === 'practice' ? db.attempts.where('questionId').equals(qid).reverse().sortBy('createdAt') : Promise.resolve([] as Attempt[])),
+    [qid, s?.kind],
+  );
+
+  const isExam = s?.kind === 'exam';
+  const isMemorize = s?.kind === 'memorize';
+  const submitted = !!(s && s.submitted[qid]);
+  const reveal = isMemorize || (!isExam && submitted);
+  const response = s?.answers[qid] ?? [];
+
+  // ── 模考计时（页面不可见或手动暂停时暂停） ──
+  useEffect(() => {
+    if (!s || s.kind !== 'exam' || paused) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') update((cur) => ({ ...cur, elapsedSec: cur.elapsedSec + 1 }));
+    }, 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s?.id, s?.kind, paused, update]);
+
+  const remaining = s && s.durationMin > 0 ? s.durationMin * 60 - s.elapsedSec : null;
+
+  /** 离开当前题时累计用时（练习已提交的题或暂停中不再计时） */
+  const accrueTime = useCallback(
+    (cur: Session): Session => {
+      const id = cur.questionIds[cur.current];
+      const delta = Date.now() - enterAt.current;
+      enterAt.current = Date.now();
+      if (!id || (cur.kind === 'practice' && cur.submitted[id])) return cur;
+      return { ...cur, timeSpent: { ...cur.timeSpent, [id]: (cur.timeSpent[id] ?? 0) + delta } };
+    },
+    [],
+  );
+
+  const togglePause = useCallback(() => {
+    if (!isExam) return;
+    setPaused((p) => {
+      if (!p) {
+        update((cur) => accrueTime(cur));
+      } else {
+        enterAt.current = Date.now();
+      }
+      return !p;
+    });
+  }, [isExam, update, accrueTime]);
+
+  const goTo = useCallback(
+    (i: number) => {
+      clearAutoNext();
+      const curIdx = sRef.current?.current ?? 0;
+      if (i !== curIdx) setSlideDir(i < curIdx ? 'prev' : 'next');
+      update((cur) => {
+        const next = Math.max(0, Math.min(cur.questionIds.length - 1, i));
+        if (next === cur.current) return cur;
+        return { ...accrueTime(cur), current: next };
+      });
+    },
+    [update, accrueTime, clearAutoNext],
+  );
+
+  const setAnswer = (r: string[]) => update((cur) => ({ ...cur, answers: { ...cur.answers, [qid]: r } }));
+
+  const record = async (question: Question, resp: string[], g: GradeResult, selfGrade: SelfGrade | null, spent: number, unsure: boolean) => {
+    const a: Attempt = {
+      id: uid(),
+      questionId: question.id,
+      bankId: question.bankId,
+      sessionId,
+      kind: s!.kind,
+      response: resp,
+      correct: g.correct,
+      ratio: g.ratio,
+      selfGrade,
+      unsure,
+      durationMs: spent,
+      questionVersion: question.version,
+      snapshot: snapshotOf(question),
+      createdAt: Date.now(),
+    };
+    await recordAttempt(a);
+    setLastAttempt((m) => ({ ...m, [question.id]: a.id }));
+  };
+
+  // ── 练习：提交判分 ──
+  const submit = async () => {
+    if (!s || !q || isExam || isMemorize || submitted) return;
+    if (q.type !== 'subjective' && !isAnswered(q, response)) return toast('请先作答');
+    const spent = (s.timeSpent[qid] ?? 0) + (Date.now() - enterAt.current);
+    enterAt.current = Date.now();
+    update((cur) => ({ ...cur, submitted: { ...cur.submitted, [qid]: true }, timeSpent: { ...cur.timeSpent, [qid]: spent } }));
+    if (q.type === 'subjective') return; // 等待自评
+    const wasInWrong = !!stat?.inWrongBook;
+    const g = grade(q, response, rules);
+    setCombo((c) => (g.correct ? c + 1 : 0));
+    await record(q, response, g, null, spent, !!s.unsure[qid]);
+    if (wasInWrong && g.correct && !s.unsure[qid]) {
+      const updated = await db.stats.get(qid);
+      if (updated && !updated.inWrongBook) {
+        toast('已攻克！连续答对达标，本题已移出错题本', 'ok');
+      }
+    }
+    // 有解析或标了不确定的题不自动跳题；使用受控 timer 避免切题后误跳
+    if (g.correct && !s.unsure[qid] && prefs.autoNext && idx < s.questionIds.length - 1 && !q.analysis.trim()) {
+      clearAutoNext();
+      const targetIdx = idx + 1;
+      autoNextTimer.current = window.setTimeout(() => {
+        autoNextTimer.current = null;
+        goTo(targetIdx);
+      }, 650);
+    }
+  };
+
+  const onSelfGrade = async (g: SelfGrade) => {
+    if (!s || !q) return;
+    update((cur) => ({ ...cur, selfGrades: { ...cur.selfGrades, [qid]: g } }));
+    const res = grade(q, response, rules, g);
+    const existing = lastAttempt[qid];
+    if (existing) {
+      await db.attempts.update(existing, { selfGrade: g, correct: res.correct, ratio: res.ratio });
+      await rebuildStats([qid]);
+    } else {
+      await record(q, response, res, g, s.timeSpent[qid] ?? 0, !!s.unsure[qid]);
+    }
+  };
+
+  const toggleUnsure = async () => {
+    if (!s || !q || isMemorize) return;
+    const v = !s.unsure[qid];
+    update((cur) => ({ ...cur, unsure: { ...cur.unsure, [qid]: v } }));
+    const a = lastAttempt[qid];
+    if (a) {
+      await db.attempts.update(a, { unsure: v });
+      await rebuildStats([qid]);
+    }
+    toast(v ? '已标记为“不确定 / 猜的”，不计入连对次数' : '已取消不确定标记');
+  };
+
+  const redo = () => {
+    clearAutoNext();
+    update((cur) => {
+      const { [qid]: _a, ...answers } = cur.answers;
+      const { [qid]: _b, ...submittedMap } = cur.submitted;
+      const { [qid]: _c, ...selfGrades } = cur.selfGrades;
+      void _a;
+      void _b;
+      void _c;
+      return { ...cur, answers, submitted: submittedMap, selfGrades, timeSpent: { ...cur.timeSpent, [qid]: 0 } };
+    });
+    setLastAttempt(({ [qid]: _x, ...rest }) => (void _x, rest));
+    setEliminated(({ [qid]: _y, ...rest }) => (void _y, rest));
+    enterAt.current = Date.now();
+  };
+
+  // ── 结束会话 ──
+  const finish = useCallback(
+    async (auto = false) => {
+      clearAutoNext();
+      const cur = sRef.current;
+      if (!cur || !qmap || finished.current) return;
+      if (cur.kind === 'exam' && !auto) {
+        const unanswered = cur.questionIds.filter((id) => {
+          const qq = qmap.get(id);
+          return qq && !isAnswered(qq, cur.answers[id]);
+        }).length;
+        const ok = await confirmDialog('确认交卷？', unanswered ? `还有 ${unanswered} 题未作答，未作答按 0 分计。` : '交卷后将统一批改并给出成绩。', { okText: '交卷' });
+        if (!ok) return;
+      }
+      if (cur.kind === 'memorize') {
+        finished.current = true;
+        await saveSession({ ...cur, status: 'finished', finishedAt: Date.now() });
+        toast('背题完成', 'ok');
+        return navigate({ name: 'bank', bankId: cur.bankId });
+      }
+      finished.current = true;
+      const next = paused ? cur : accrueTime(cur);
+      const { result, per } = computeResult(next, qmap, rules);
+      if (next.kind === 'exam') {
+        const t = Date.now();
+        const attempts: Attempt[] = next.questionIds
+          .map((id, i): Attempt | null => {
+            const qq = qmap.get(id);
+            if (!qq) return null;
+            const g = per[id] ?? { correct: false, ratio: 0 };
+            return {
+              id: uid(),
+              questionId: id,
+              bankId: qq.bankId,
+              sessionId: next.id,
+              kind: 'exam',
+              response: next.answers[id] ?? [],
+              correct: g.correct,
+              ratio: g.ratio,
+              selfGrade: next.selfGrades[id] ?? null,
+              unsure: !!next.unsure[id],
+              durationMs: next.timeSpent[id] ?? 0,
+              questionVersion: qq.version,
+              snapshot: snapshotOf(qq),
+              createdAt: t + i,
+            };
+          })
+          .filter((a): a is Attempt => a !== null);
+        await db.attempts.bulkPut(attempts);
+        await rebuildStats(attempts.map((a) => a.questionId));
+      }
+      await saveSession({ ...next, status: 'finished', finishedAt: Date.now(), result });
+      dirty.current = false;
+      if (auto) toast('考试时间到，已自动交卷', 'bad');
+      navigate({ name: 'result', sessionId: next.id });
+    },
+    [qmap, rules, navigate, accrueTime, clearAutoNext, paused],
+  );
+
+  useEffect(() => {
+    if (remaining !== null && remaining <= 0 && s?.status === 'active') finish(true);
+  }, [remaining, s?.status, finish]);
+
+  // ── 快捷键 ──
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyRef.current = (e: KeyboardEvent) => {
+    if (!s || !q || editing || document.querySelector('[role="dialog"]')) return;
+    if (paused) {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'p' || e.key === 'P')) {
+        e.preventDefault();
+        togglePause();
+      }
+      return;
+    }
+    const target = e.target as HTMLElement;
+    const typing = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+    if (typing) {
+      if (e.key === 'Enter' && (target.tagName === 'INPUT' || e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (!isExam && !isMemorize && !submitted) submit();
+        else goTo(idx + 1);
+      }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const key = e.key;
+    const choice = q.type === 'single' || q.type === 'multiple';
+    const order = s.optionOrders[qid] ?? q.options.map((o) => o.id);
+    let optIndex = -1;
+    if (/^[1-9]$/.test(key)) optIndex = Number(key) - 1;
+    else if (choice && /^[a-hA-H]$/.test(key) && !['e', 'E', 'g', 'G', 's', 'S', 'u', 'U'].includes(key)) {
+      optIndex = key.toUpperCase().charCodeAt(0) - 65;
+    }
+    if (optIndex >= 0 && !reveal && !(isExam && s.status !== 'active')) {
+      if (choice && optIndex < order.length) {
+        const id = order[optIndex];
+        if (q.type === 'multiple') setAnswer(response.includes(id) ? response.filter((r) => r !== id) : [...response, id]);
+        else setAnswer([id]);
+        e.preventDefault();
+        return;
+      }
+      if (q.type === 'judge' && optIndex < 2) {
+        setAnswer([optIndex === 0 ? 'true' : 'false']);
+        e.preventDefault();
+        return;
+      }
+    }
+    switch (key) {
+      case 'ArrowLeft':
+        goTo(idx - 1);
+        break;
+      case 'ArrowRight':
+        goTo(idx + 1);
+        break;
+      case 'Enter':
+        if (!isExam && !isMemorize && !submitted) submit();
+        else if (idx < s.questionIds.length - 1) goTo(idx + 1);
+        break;
+      case ' ':
+        if (isMemorize) {
+          e.preventDefault();
+          goTo(idx + 1);
+        }
+        return;
+      case 's':
+      case 'S':
+        toggleStar(qid, q.bankId);
+        break;
+      case 'u':
+      case 'U':
+        toggleUnsure();
+        break;
+      case 'e':
+      case 'E':
+        setEditing(true);
+        break;
+      case 'r':
+      case 'R':
+        if (submitted && !isExam) redo();
+        break;
+      case 'g':
+      case 'G':
+        setCardOpen((v) => !v);
+        break;
+      case 'p':
+      case 'P':
+        if (isExam) togglePause();
+        else return;
+        break;
+      case '?':
+        setShowHelp((v) => !v);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, []);
+
+  const statusOf = useMemo(() => {
+    return (id: string): 'current' | 'ok' | 'bad' | 'partial' | 'answered' | 'pending' | 'none' => {
+      if (!s || !qmap) return 'none';
+      const qq = qmap.get(id);
+      if (!qq) return 'none';
+      const ans = s.answers[id];
+      if (!isExam && !isMemorize && s.submitted[id]) {
+        const g = grade(qq, ans ?? [], rules, s.selfGrades[id]);
+        if (g.correct === null) return 'pending';
+        return g.correct ? 'ok' : g.ratio > 0 ? 'partial' : 'bad';
+      }
+      return isAnswered(qq, ans) ? 'answered' : 'none';
+    };
+  }, [s, qmap, rules, isExam, isMemorize]);
+
+  if (missing) return <EmptyState title="会话不存在或已被删除" action={<Button onClick={() => navigate({ name: 'home' })}>返回首页</Button>} />;
+  if (!s || !qmap) return <div className="p-8 text-sm text-muted">加载中…</div>;
+  if (!q) {
+    return (
+      <EmptyState
+        title="这道题已被删除"
+        action={
+          <div className="flex gap-2">
+            <Button onClick={() => goTo(idx + 1)}>下一题</Button>
+            <Button onClick={() => navigate({ name: 'bank', bankId: s.bankId })}>返回题库</Button>
+          </div>
+        }
+      />
+    );
+  }
+
+  const total = s.questionIds.length;
+  const doneCount = isExam || isMemorize ? s.questionIds.filter((id) => statusOf(id) !== 'none').length : Object.keys(s.submitted).length;
+  const allDone = !isExam && !isMemorize && s.questionIds.every((id) => s.submitted[id]);
+  const curGrade = reveal && !isMemorize ? grade(q, response, rules, s.selfGrades[qid]) : null;
+  const kindLabel = isExam ? `模拟考试${s.round > 1 ? ` · 第 ${s.round} 轮` : ''}` : isMemorize ? '背题模式' : '练习模式';
+  const elimSet = new Set(eliminated[qid] ?? []);
+
+  const exitSession = async () => {
+    clearAutoNext();
+    if (sRef.current && !finished.current) {
+      const next = paused ? sRef.current : accrueTime(sRef.current);
+      sRef.current = next;
+      dirty.current = false;
+      await saveSession(next);
+    }
+    navigate({ name: 'bank', bankId: s.bankId });
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* 顶栏 */}
+      <header className="no-print flex items-center gap-2 border-b border-line bg-surface px-3 py-2.5 sm:gap-3 sm:px-4">
+        <IconButton title="退出（进度自动保存）" onClick={exitSession}>
+          <ChevronLeft size={20} />
+        </IconButton>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold">{s.title}</div>
+          <div className="text-xs text-muted tabular-nums">
+            {kindLabel} · 第 {idx + 1} / {total} 题 · 已{isExam ? '作答' : isMemorize ? '浏览' : '完成'} {doneCount}
+          </div>
+        </div>
+        {isExam && (
+          <div className="flex items-center gap-1.5">
+            <div
+              className={cx(
+                'flex items-center gap-1.5 rounded-theme px-2.5 py-1 font-mono text-sm font-semibold',
+                paused ? 'bg-warn-soft text-warn' : remaining !== null && remaining < 300 ? 'bg-bad-soft text-bad' : 'bg-surface2',
+              )}
+              title={paused ? '已暂停计时' : remaining !== null ? '剩余时间（关闭页面时暂停）' : '已用时间'}
+            >
+              <Clock size={15} />
+              {remaining !== null ? formatDuration(remaining) : formatDuration(s.elapsedSec)}
+            </div>
+            <IconButton title={paused ? '继续考试 (P)' : '暂停计时 (P)'} onClick={togglePause}>
+              {paused ? <Play size={16} className="text-primary" /> : <Pause size={16} />}
+            </IconButton>
+          </div>
+        )}
+        {!isExam && !isMemorize && combo >= 2 && (
+          <div
+            key={combo}
+            className="animate-pop flex items-center gap-1 rounded-full bg-warn-soft px-2.5 py-1 text-xs font-bold text-warn shadow-2xs tabular-nums"
+          >
+            <Flame size={14} className="text-warn" /> 连对 ×{combo}
+          </div>
+        )}
+        {isMemorize && (
+          <Button
+            size="sm"
+            variant={compactMemorize ? 'primary' : 'soft'}
+            icon={<Sparkles size={14} />}
+            onClick={() => setCompactMemorize((v) => !v)}
+            title="开启后隐藏长解析正文，仅聚焦题干、答案、考点与口诀"
+          >
+            {compactMemorize ? '口诀速背中' : '口诀速背'}
+          </Button>
+        )}
+        <IconButton title="快捷键 (?)" onClick={() => setShowHelp((v) => !v)} className="hidden sm:inline-flex">
+          <CircleHelp size={18} />
+        </IconButton>
+        <IconButton
+          title={prefs.focusMode ? '退出沉浸模式' : '沉浸模式（隐藏侧边栏）'}
+          onClick={() => setPrefs({ focusMode: !prefs.focusMode })}
+          className="hidden md:inline-flex"
+        >
+          {prefs.focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+        </IconButton>
+        <IconButton title="答题卡 (G)" onClick={() => setCardOpen((v) => !v)}>
+          <LayoutGrid size={17} />
+        </IconButton>
+        {isExam ? (
+          <Button variant="primary" size="sm" onClick={() => finish(false)}>
+            交卷
+          </Button>
+        ) : (
+          <Button size="sm" variant={allDone ? 'primary' : 'secondary'} onClick={() => finish(false)}>
+            {isMemorize ? '结束背题' : '结束并查看结果'}
+          </Button>
+        )}
+      </header>
+
+      <div className="h-1 bg-surface2">
+        <div className="h-full bg-primary transition-all duration-500 ease-out" style={{ width: `${(doneCount / total) * 100}%` }} />
+      </div>
+
+      <div className="relative flex min-h-0 flex-1">
+        {/* 题目区 + 移动端左右滑动切题 */}
+        <div
+          className="flex min-w-0 flex-1 flex-col"
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          }}
+          onTouchEnd={(e) => {
+            if (!touchStart.current || paused || editing) return;
+            const dx = e.changedTouches[0].clientX - touchStart.current.x;
+            const dy = e.changedTouches[0].clientY - touchStart.current.y;
+            touchStart.current = null;
+            if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+              if (dx < 0 && idx < total - 1) goTo(idx + 1);
+              else if (dx > 0 && idx > 0) goTo(idx - 1);
+            }
+          }}
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto">
+          {paused ? (
+            <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-warn-soft text-warn">
+                <Pause size={28} />
+              </div>
+              <div className="text-lg font-semibold">模拟考试已暂停</div>
+              <p className="max-w-sm text-sm text-muted">计时已暂停，题目已暂时隐藏。准备好后点击下方按钮继续作答。</p>
+              <Button variant="primary" icon={<Play size={16} />} onClick={togglePause}>
+                继续考试 (P)
+              </Button>
+            </div>
+          ) : (
+            <div className="mx-auto px-3 py-4 sm:px-6 sm:py-7" style={{ maxWidth: prefs.contentWidth }}>
+              {showHelp && <ShortcutHelp onClose={() => setShowHelp(false)} />}
+              <div className="rounded-2xl border border-line/80 bg-surface p-4 shadow-sm sm:p-7">
+
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+                {s.unsure[qid] && <Badge tone="warn">不确定</Badge>}
+                {stat?.inWrongBook && <Badge tone="bad">错题本中</Badge>}
+                {q.version > 1 && <Badge>v{q.version}</Badge>}
+                {q.tags.slice(0, 6).map((t) => (
+                  <span key={t}>#{t}</span>
+                ))}
+                <span className="ml-auto hidden sm:inline">{!isMemorize && '右键或点选项右侧图标可排除'}</span>
+              </div>
+
+              <QuestionView
+                key={qid}
+                question={q}
+                parent={parent}
+                order={s.optionOrders[qid]}
+                response={response}
+                onChange={setAnswer}
+                reveal={reveal}
+                slideDir={slideDir}
+                compactMemorize={isMemorize && compactMemorize}
+                analysisDefaultOpen={curGrade ? !curGrade.correct : true}
+                eliminated={elimSet}
+                onToggleEliminate={(oid) =>
+                  setEliminated((m) => {
+                    const set = new Set(m[qid] ?? []);
+                    if (set.has(oid)) set.delete(oid);
+                    else set.add(oid);
+                    return { ...m, [qid]: Array.from(set) };
+                  })
+                }
+                selfGrade={s.selfGrades[qid] ?? null}
+                onSelfGrade={!isMemorize && !isExam ? onSelfGrade : undefined}
+                index={idx}
+                fontSize={prefs.fontSize}
+              />
+
+              {curGrade && curGrade.correct !== null && (
+                <div
+                  className={cx(
+                    'mt-5 rounded-theme px-4 py-2.5 text-sm font-medium tabular-nums',
+                    curGrade.correct
+                      ? 'animate-ok-glow animate-expand-in bg-ok-soft text-ok'
+                      : curGrade.ratio > 0
+                        ? 'animate-expand-in bg-warn-soft text-warn'
+                        : 'animate-shake-x bg-bad-soft text-bad',
+                  )}
+                >
+                  {curGrade.correct ? '✓ 回答正确' : curGrade.ratio > 0 ? `◐ 部分正确（得分 ${Math.round(curGrade.ratio * 100)}%）` : '✗ 回答错误'}
+                  {!curGrade.correct && q.type !== 'subjective' && q.type !== 'fill' && <span className="ml-2 font-normal">正确答案：{answerLabel(q, s.optionOrders[qid])}</span>}
+                  {s.timeSpent[qid] ? <span className="float-right font-normal opacity-70">用时 {formatDuration(s.timeSpent[qid] / 1000)}</span> : null}
+                </div>
+              )}
+
+              {reveal && !isMemorize && <NotePanel key={`note-${qid}`} questionId={qid} bankId={q.bankId} note={stat?.note ?? ''} />}
+
+              {reveal && !isMemorize && history && history.length > 1 && <HistoryPanel attempts={history} />}
+              </div>
+            </div>
+          )}
+          </div>
+
+          {/* 底部贴合式操作栏（桌面端 Fluent 贴边条 / 移动端拇指吸底栏） */}
+          {!paused && (
+            <footer className="no-print pb-safe shrink-0 border-t border-line bg-surface/95 px-3 py-2.5 backdrop-blur sm:px-6">
+              <div className="mx-auto flex items-center gap-1.5 sm:gap-2" style={{ maxWidth: prefs.contentWidth }}>
+                <Button size="sm" icon={<ChevronLeft size={16} />} onClick={() => goTo(idx - 1)} disabled={idx === 0} className="h-10 sm:h-9">
+                  <span className="hidden sm:inline">上一题</span>
+                </Button>
+                <IconButton title={stat?.starred ? '取消收藏 (S)' : '收藏 (S)'} onClick={() => toggleStar(qid, q.bankId)} className="h-10 w-10 sm:h-9 sm:w-9">
+                  <Star key={stat?.starred ? 'starred' : 'unstarred'} size={17} className={stat?.starred ? 'animate-star-pop fill-warn text-warn' : ''} />
+                </IconButton>
+                {!isMemorize && (
+                  <Button
+                    size="sm"
+                    variant={s.unsure[qid] ? 'soft' : 'ghost'}
+                    onClick={toggleUnsure}
+                    title="猜的 / 不牢固：答对也不计入连对出队 (U)"
+                    className="h-10 sm:h-9"
+                  >
+                    {s.unsure[qid] ? '不确定' : '存疑'}
+                  </Button>
+                )}
+                <IconButton title="原地编辑本题 (E)" onClick={() => setEditing(true)} className="hidden h-9 w-9 sm:inline-flex">
+                  <Pencil size={16} />
+                </IconButton>
+                {submitted && !isExam && (
+                  <IconButton title="重做本题 (R)" onClick={redo} className="h-10 w-10 sm:h-9 sm:w-9">
+                    <RotateCcw size={16} />
+                  </IconButton>
+                )}
+                <div className="ml-auto flex gap-2">
+                  {!isExam && !isMemorize && !submitted && (
+                    <Button variant="primary" onClick={submit} className="h-10 px-4 sm:h-9">
+                      {q.type === 'subjective' ? '看答案' : '提交'}
+                      <span className="hidden sm:inline-flex">
+                        <Kbd>Enter</Kbd>
+                      </span>
+                    </Button>
+                  )}
+                  {idx < total - 1 ? (
+                    <Button variant={reveal || isExam ? 'primary' : 'secondary'} onClick={() => goTo(idx + 1)} className="h-10 px-4 sm:h-9">
+                      下一题 <ChevronRight size={16} />
+                    </Button>
+                  ) : (
+                    <Button variant="primary" onClick={() => finish(false)} className="h-10 px-4 sm:h-9">
+                      {isExam ? '交卷' : isMemorize ? '完成' : '查看结果'}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </footer>
+          )}
+        </div>
+
+        {/* 答题卡：桌面端右侧常驻栏，移动端底部原生 Sheet 抽屉 */}
+        {cardOpen && (
+          <>
+            <div className="no-print fixed inset-0 z-30 bg-black/40 backdrop-blur-[1px] lg:hidden" onClick={() => setCardOpen(false)} />
+            <aside className="no-print animate-sheet-up lg:animate-panel-in pb-safe fixed inset-x-0 bottom-0 z-40 max-h-[70vh] shrink-0 overflow-y-auto rounded-t-2xl border-t border-line bg-surface p-4 shadow-2xl lg:static lg:z-auto lg:max-h-none lg:w-64 lg:rounded-none lg:border-l lg:border-t-0 lg:bg-bg/50 lg:shadow-none">
+              <div className="mb-2 flex justify-center lg:hidden">
+                <span className="h-1 w-9 rounded-full bg-line" />
+              </div>
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-sm font-semibold tabular-nums">答题卡（{doneCount}/{total}）</span>
+                <IconButton title="收起" className="h-6 w-6" onClick={() => setCardOpen(false)}>
+                  <X size={14} />
+                </IconButton>
+              </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {s.questionIds.map((id, i) => {
+                const st = statusOf(id);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      goTo(i);
+                      if (window.innerWidth < 1024) setCardOpen(false);
+                    }}
+                    className={cx(
+                      'relative flex h-9 items-center justify-center rounded-md border text-xs font-medium transition',
+                      i === idx && 'ring-2 ring-primary ring-offset-1 ring-offset-surface',
+                      st === 'ok' && 'border-ok bg-ok text-white',
+                      st === 'bad' && 'border-bad bg-bad text-white',
+                      st === 'partial' && 'border-warn bg-warn text-white',
+                      st === 'pending' && 'border-warn bg-warn-soft text-warn',
+                      st === 'answered' && 'border-primary bg-primary-soft text-primary',
+                      st === 'none' && 'border-line hover:bg-surface2',
+                    )}
+                  >
+                    {i + 1}
+                    {s.unsure[id] && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warn" />}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-4 space-y-1 text-[11px] text-muted">
+              {isExam || isMemorize ? (
+                <Legend items={[['bg-primary-soft border-primary', '已作答'], ['border-line', '未作答'], ['bg-warn', '标记不确定（角标）']]} />
+              ) : (
+                <Legend items={[['bg-ok', '正确'], ['bg-bad', '错误'], ['bg-warn', '部分正确'], ['bg-warn-soft border-warn', '待自评'], ['border-line', '未做']]} />
+              )}
+            </div>
+            </aside>
+          </>
+        )}
+      </div>
+
+      <QuestionEditor open={editing} onClose={() => setEditing(false)} bankId={q.bankId} questionId={qid} />
+    </div>
+  );
+}
+
+function Legend({ items }: { items: [string, string][] }) {
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1">
+      {items.map(([cls, label]) => (
+        <span key={label} className="flex items-center gap-1">
+          <span className={cx('inline-block h-3 w-3 rounded-sm border', cls)} /> {label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: string; note: string }) {
+  const [open, setOpen] = useState(!!note);
+  const [text, setText] = useState(note);
+  const textRef = useRef(text);
+  const savedRef = useRef(note);
+  textRef.current = text;
+
+  useEffect(() => {
+    setText(note);
+    savedRef.current = note;
+  }, [note]);
+
+  // 切题或卸载时自动落盘未失焦的笔记，避免键盘切题丢失输入
+  useEffect(() => {
+    return () => {
+      if (textRef.current !== savedRef.current) {
+        saveNote(questionId, bankId, textRef.current);
+      }
+    };
+  }, [questionId, bankId]);
+
+  if (!open) {
+    return (
+      <button type="button" className="mt-4 flex items-center gap-1.5 text-sm text-muted hover:text-fg" onClick={() => setOpen(true)}>
+        <StickyNote size={15} /> 记笔记 / 记忆口诀
+      </button>
+    );
+  }
+  return (
+    <div className="mt-4">
+      <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-muted">
+        <StickyNote size={15} /> 我的笔记
+      </div>
+      <Textarea
+        rows={3}
+        value={text}
+        placeholder="思路、易错点、记忆口诀…（失焦或切题自动保存）"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          if (text !== savedRef.current) {
+            savedRef.current = text;
+            saveNote(questionId, bankId, text);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function HistoryPanel({ attempts }: { attempts: Attempt[] }) {
+  const [open, setOpen] = useState(false);
+  const graded = attempts.filter((a) => a.kind !== 'memorize');
+  return (
+    <div className="mt-4">
+      <button type="button" className="flex items-center gap-1.5 text-sm text-muted hover:text-fg" onClick={() => setOpen((v) => !v)}>
+        <History size={15} /> 历次作答（{graded.length} 次）
+        <span className="ml-1 flex gap-0.5">
+          {graded
+            .slice(0, 12)
+            .reverse()
+            .map((a) => (
+              <span key={a.id} className={cx('inline-block h-2.5 w-2.5 rounded-full', a.correct === null ? 'bg-line' : a.correct ? (a.unsure ? 'bg-warn' : 'bg-ok') : 'bg-bad')} />
+            ))}
+        </span>
+      </button>
+      {open && (
+        <div className="mt-2 space-y-1.5">
+          {graded.map((a) => {
+            const snap = a.snapshot;
+            let resp = a.response.join('；');
+            if (snap.type === 'single' || snap.type === 'multiple')
+              resp = a.response.map((r) => String.fromCharCode(65 + snap.options.findIndex((o) => o.id === r))).join('');
+            if (snap.type === 'judge') resp = a.response[0] === 'true' ? '√' : a.response[0] === 'false' ? '×' : '';
+            return (
+              <div key={a.id} className="flex items-center gap-3 rounded-theme bg-surface2 px-3 py-1.5 text-xs">
+                <span className="w-32 shrink-0 text-muted">{new Date(a.createdAt).toLocaleString()}</span>
+                <Badge tone={a.correct === null ? 'default' : a.correct ? 'ok' : 'bad'}>{a.correct === null ? '未评' : a.correct ? '对' : '错'}</Badge>
+                {a.unsure && <Badge tone="warn">不确定</Badge>}
+                <span className="min-w-0 flex-1 truncate">作答：{resp || '（空）'}</span>
+                <span className="text-muted">{a.kind === 'exam' ? '模考' : '练习'}</span>
+                <span className="text-muted">{a.durationMs ? formatDuration(a.durationMs / 1000) : ''}</span>
+              </div>
+            );
+          })}
+          <div className="text-[11px] text-muted">字母按原始选项顺序显示；记录保存作答当时的题面快照。</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ShortcutHelp({ onClose }: { onClose?: () => void }) {
+  const rows: [string, string][] = [
+    ['1-9 / A-D', '选择选项（多于 4 项建议用数字 1-9；判断题 1=对 2=错）'],
+    ['Enter', '提交 / 下一题（填空框内也可用）'],
+    ['Ctrl + Enter', '在简答输入框中提交'],
+    ['← / →', '上一题 / 下一题'],
+    ['空格', '背题模式下一题'],
+    ['S', '收藏 / 取消收藏'],
+    ['U', '标记“不确定 / 猜的”'],
+    ['E', '原地编辑本题'],
+    ['R', '重做本题'],
+    ['G', '显示 / 隐藏答题卡'],
+    ['P', '模拟考试暂停 / 继续计时'],
+    ['右键选项', '排除法：划掉 / 恢复'],
+    ['Esc', '关闭弹窗'],
+  ];
+  return (
+    <div className="mb-6 rounded-theme border border-line bg-surface p-4">
+      <div className="mb-2 flex items-center justify-between text-sm font-semibold">
+        键盘快捷键
+        {onClose && (
+          <IconButton title="关闭" className="h-6 w-6" onClick={onClose}>
+            <X size={14} />
+          </IconButton>
+        )}
+      </div>
+      <div className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
+        {rows.map(([k, d]) => (
+          <div key={k} className="flex items-center gap-2">
+            <Kbd>{k}</Kbd>
+            <span className="text-muted">{d}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
