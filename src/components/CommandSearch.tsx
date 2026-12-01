@@ -104,11 +104,11 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <div
-      className="no-print fixed inset-0 z-[70] flex items-start justify-center bg-black/45 p-3 pt-[8vh] backdrop-blur-[1.5px] sm:p-4 sm:pt-[10vh]"
+      className="no-print fixed inset-0 z-[70] flex items-end justify-center bg-black/45 backdrop-blur-[1.5px] sm:items-center sm:p-6"
       onMouseDown={onClose}
     >
       <div
-        className="animate-modal-in flex max-h-[78vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
+        className="animate-sheet-up sm:animate-modal-in pb-safe flex max-h-[82dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border-t border-line bg-surface shadow-xl sm:max-h-[76dvh] sm:rounded-2xl sm:border"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -205,15 +205,13 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-line bg-bg/60 px-4 py-2 text-xs text-muted">
-          <span className="hidden sm:inline">↑↓ 选择 · Enter 打开查看 · 支持搜题干/考点/口诀</span>
-          <span className="sm:hidden">点选条目即可直达</span>
-          {results.questions.length > 0 && (
+        {results.questions.length > 0 && (
+          <div className="flex items-center justify-end border-t border-line bg-bg/60 px-4 py-2.5">
             <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={practiceMatched}>
               刷匹配题目（{results.questions.filter((q) => q.bankId === results.questions[0].bankId).length}）
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

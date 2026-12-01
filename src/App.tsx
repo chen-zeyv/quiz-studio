@@ -219,7 +219,7 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full flex-col bg-bg md:flex-row">
+    <div className="pt-safe flex h-full flex-col bg-bg md:flex-row md:pt-0">
       {!hideDesktopRail && <DesktopRail isDark={isDark} onOpenSearch={() => setSearchOpen(true)} />}
       <main className="min-w-0 flex-1 overflow-y-auto bg-bg">
         <ErrorBoundary onResetHome={() => navigate({ name: 'home' })}>

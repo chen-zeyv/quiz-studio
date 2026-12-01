@@ -157,17 +157,17 @@ export function Modal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-start sm:overflow-y-auto sm:p-4 sm:pt-[6vh] backdrop-blur-[1.5px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-6 backdrop-blur-[1.5px]"
       onMouseDown={onClose}
     >
       <div
-        className="animate-sheet-up sm:animate-modal-in pb-safe flex max-h-[90vh] w-full flex-col rounded-t-2xl border-t border-line bg-surface shadow-2xl sm:max-h-[86vh] sm:rounded-theme sm:border"
+        className="animate-sheet-up sm:animate-modal-in pb-safe flex max-h-[88dvh] w-full flex-col rounded-t-2xl border-t border-line bg-surface shadow-xl sm:max-h-[84dvh] sm:rounded-theme sm:border"
         style={{ maxWidth: width }}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
-        <div className="flex justify-center pt-2 sm:hidden">
+        <div className="flex justify-center pt-2.5 sm:hidden">
           <span className="h-1 w-9 rounded-full bg-line" />
         </div>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
@@ -177,7 +177,7 @@ export function Modal({
           </IconButton>
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
+        {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3.5">{footer}</div>}
       </div>
     </div>
   );
@@ -220,12 +220,12 @@ export const toast = (text: string, tone: ToastItem['tone'] = 'default') => useT
 export function Toaster() {
   const items = useToastStore((s) => s.items);
   return (
-    <div className="no-print pointer-events-none fixed bottom-20 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2 md:bottom-6">
+    <div className="no-print pointer-events-none fixed inset-x-5 bottom-20 z-[60] flex flex-col items-center gap-2 md:inset-x-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2">
       {items.map((t) => (
         <div
           key={t.id}
           className={cx(
-            'animate-toast-in pointer-events-auto rounded-theme px-4 py-2 text-sm font-medium shadow-lg',
+            'animate-toast-in pointer-events-auto max-w-full rounded-theme px-4 py-2 text-center text-sm font-medium shadow-md',
             t.tone === 'ok' && 'bg-ok text-white',
             t.tone === 'bad' && 'bg-bad text-white',
             t.tone === 'default' && 'bg-fg text-bg',

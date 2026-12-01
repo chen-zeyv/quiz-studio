@@ -58,15 +58,11 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
   const banksWithItems = data ? data.banks.filter((b) => data.questions.some((q) => q.bankId === b.id)) : [];
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-8">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div className="mx-auto max-w-5xl px-5 py-5 sm:px-8 sm:py-8">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
           <h1 className="text-xl font-bold sm:text-2xl">{title}</h1>
-          <p className="mt-0.5 text-xs text-muted sm:text-sm">
-            {kind === 'wrong'
-              ? '答错自动收录，连续答对达标后自动移出。标记为“不确定”的答对不计入连对。'
-              : '收藏的题目与写过笔记的题目汇总于此。'}
-          </p>
+          <Badge>{list.length}</Badge>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select className="w-40 sm:w-44" value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>

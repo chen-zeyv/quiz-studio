@@ -188,27 +188,26 @@ export function BankPage({ bankId }: { bankId: string }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-line bg-surface px-4 pb-0 pt-4 sm:px-8 sm:pt-5">
-        <div className="mb-4 flex flex-wrap items-start gap-3 sm:gap-4">
+      <header className="border-b border-line bg-surface px-5 pb-0 pt-4 sm:px-8 sm:pt-5">
+        <div className="mb-3.5 flex flex-wrap items-center gap-3 sm:mb-4 sm:items-start sm:gap-4">
           <IconButton title="返回" onClick={() => navigate({ name: 'home' })}>
             <ChevronLeft size={20} />
           </IconButton>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-xl font-bold">{bank.name}</h1>
-            <p className="mt-0.5 text-sm text-muted">
-              {units} 道题 · {chapters.length} 个章节 · {data.sourceFiles.length} 个文件 · {data.papers.length} 套试卷{' '}
-              {bank.description && `· ${bank.description}`}
+            <h1 className="truncate text-lg font-bold sm:text-xl">{bank.name}</h1>
+            <p className="mt-0.5 text-xs text-muted sm:text-sm">
+              {units} 题 · {chapters.length} 章节{data.papers.length > 0 ? ` · ${data.papers.length} 套卷` : ''}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon={<Play size={16} />} onClick={() => setSetup({ open: true, kind: 'practice' })} disabled={!units}>
-              开始练习
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Button size="sm" variant="primary" icon={<Play size={15} />} onClick={() => setSetup({ open: true, kind: 'practice' })} disabled={!units}>
+              练习
             </Button>
-            <Button icon={<BookOpenText size={16} />} onClick={() => setSetup({ open: true, kind: 'memorize' })} disabled={!units}>
+            <Button size="sm" icon={<BookOpenText size={15} />} onClick={() => setSetup({ open: true, kind: 'memorize' })} disabled={!units}>
               背题
             </Button>
-            <Button icon={<GraduationCap size={16} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
-              模拟考试
+            <Button size="sm" icon={<GraduationCap size={15} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
+              模考
             </Button>
             <Button variant="soft" icon={<Upload size={15} />} onClick={() => navigate({ name: 'io', bankId })}>
               导入文件

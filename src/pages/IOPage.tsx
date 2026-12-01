@@ -326,21 +326,18 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
   const activeWarnings = activeEntry ? [...activeEntry.docWarnings, ...collectItemWarnings(activeEntry.items)] : [];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
+    <div className="mx-auto max-w-6xl px-5 py-5 sm:px-8 sm:py-8">
       <h1 className="text-xl font-bold sm:text-2xl">导入 / 导出</h1>
-      <p className="mt-1 text-sm text-muted">
-        支持 Word (.docx)、PDF (.pdf)、Excel/CSV、Markdown、纯文本、JSON 与 .qbank.zip，全部在本地离线解析；可一次把多个文件导入到同一个题库。
-      </p>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_320px]">
         {/* 导入主卡片 */}
-        <Card className="p-6">
+        <Card className="p-5 sm:p-6">
           <div className="mb-4 flex items-center gap-2 text-base font-semibold">
-            <Upload size={18} /> 导入题目到题库
+            <Upload size={18} /> 导入题库
           </div>
 
           <div className="mb-4 grid gap-3 sm:grid-cols-2">
-            <Field label="目标题库（一个题库可反复追加多个文件）">
+            <Field label="目标题库">
               <Select value={target} onChange={(e) => setTarget(e.target.value)}>
                 {banks.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -352,7 +349,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
             </Field>
             {(target === '__new__' || !banks.length) && (
               <Field label="新题库名称">
-                <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="留空则按首个文件名自动命名" />
+                <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="留空自动按文件名命名" />
               </Field>
             )}
           </div>
@@ -360,8 +357,8 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
           <div className="mb-4 flex gap-1 rounded-theme bg-surface2 p-1 text-sm">
             {(
               [
-                ['files', '批量上传文件（Word / PDF / Excel / MD…）', Layers],
-                ['text', '粘贴文本 / Markdown', FileText],
+                ['files', '上传文件', Layers],
+                ['text', '粘贴文本', FileText],
               ] as const
             ).map(([k, label, Icon]) => (
               <button
@@ -519,31 +516,11 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
 
                   {/* 多文件组织策略 */}
                   {selectedEntries.some((e) => e.kind === 'questions') && (
-                    <div className="space-y-1 rounded-theme border border-line px-4 py-3">
-                      <Toggle
-                        checked={dedupe}
-                        onChange={setDedupe}
-                        label="自动跳过题库内已存在的重复题"
-                        hint="按规范化题型、题干与选项精准比对；生成套卷时自动复用已有题，保证套卷完整"
-                      />
-                      <Toggle
-                        checked={autoTag}
-                        onChange={setAutoTag}
-                        label="自动将解析中的【考点】提取为题目标签"
-                        hint="导入结构化解析题库后，可直接按考点筛选和进行薄弱考点诊断"
-                      />
-                      <Toggle
-                        checked={chapterPerFile}
-                        onChange={setChapterPerFile}
-                        label="按每个文件名自动创建章节"
-                        hint="多文件导入同一个题库时，每个文件自动归入同名章节，文档内的子标题挂在其下"
-                      />
-                      <Toggle
-                        checked={paperPerFile}
-                        onChange={setPaperPerFile}
-                        label="同时为每个文件生成一份「真题套卷」"
-                        hint="适合一次导入多套真题 Word / PDF，导入后可直接在题库的「真题套卷」中整卷模考"
-                      />
+                    <div className="space-y-0.5 rounded-theme border border-line px-4 py-2.5">
+                      <Toggle checked={dedupe} onChange={setDedupe} label="自动跳过重复题" />
+                      <Toggle checked={autoTag} onChange={setAutoTag} label="自动提取解析中的【考点】为标签" />
+                      <Toggle checked={chapterPerFile} onChange={setChapterPerFile} label="按文件名自动创建章节" />
+                      <Toggle checked={paperPerFile} onChange={setPaperPerFile} label="同时为每个文件生成真题套卷" />
                     </div>
                   )}
 
@@ -764,22 +741,15 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
             <div className="mt-3 text-xs text-muted">上次完整备份：{prefs.lastBackupAt ? new Date(prefs.lastBackupAt).toLocaleString() : '从未'}</div>
           </Card>
 
-          <Card className="p-5 text-sm">
-            <div className="mb-2 flex items-center gap-2 font-semibold">
-              <ShieldCheck size={16} className="text-ok" /> Word / PDF 导入提示
-            </div>
-            <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-muted">
-              <li>
-                <b>Word (.docx)</b> 会自动提取文字、标题层级以及文档内嵌的配图。旧版 <code>.doc</code> 请先另存为 <code>.docx</code>。
-              </li>
-              <li>
-                <b>PDF (.pdf)</b> 直接离线提取文本层；若文末带「参考答案」，会自动按题号配对回填。纯扫描图片 PDF 需先 OCR 转文字。
-              </li>
-              <li>
-                <b>单题库多文件</b>：可一次选中多份 Word/PDF/Excel 导入同一个题库，后续也能在题库内的「来源文件」中继续追加或按文件刷题。
-              </li>
+          <details className="rounded-theme border border-line/80 bg-surface px-4 py-3 text-xs text-muted">
+            <summary className="flex cursor-pointer items-center gap-2 font-medium text-fg">
+              <ShieldCheck size={15} className="text-ok" /> 格式支持说明
+            </summary>
+            <ul className="mt-2.5 list-disc space-y-1.5 pl-4 leading-relaxed">
+              <li>Word 支持 .docx（含内嵌图），PDF 支持文本层离线解析与文末参考答案配对。</li>
+              <li>支持一次多选 Word / PDF / Excel / Markdown 导入同一题库。</li>
             </ul>
-          </Card>
+          </details>
         </div>
       </div>
     </div>

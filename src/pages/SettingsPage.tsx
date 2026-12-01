@@ -101,11 +101,8 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
-      <div>
-        <h1 className="text-2xl font-bold">设置</h1>
-        <p className="mt-1 text-sm text-muted">外观主题、刷题偏好、快捷键速查与本地存储管理</p>
-      </div>
+    <div className="mx-auto max-w-4xl space-y-5 px-5 py-5 sm:space-y-6 sm:px-8 sm:py-8">
+      <h1 className="text-xl font-bold sm:text-2xl">设置</h1>
 
       {/* 外观与排版 */}
       <Card className="space-y-5 p-6">
@@ -199,25 +196,24 @@ export function SettingsPage() {
         <Toggle
           checked={prefs.shuffleOptions}
           onChange={(v) => setPrefs({ shuffleOptions: v })}
-          label="默认开启选项乱序（防背位置）"
-          hint="含“以上/全对/A和B”等特征词的题目会自动锁定不打乱"
+          label="默认选项乱序"
         />
         <Toggle
           checked={prefs.autoNext}
           onChange={(v) => setPrefs({ autoNext: v })}
-          label="练习模式答对后自动跳转下一题"
-          hint="答错、不确定或含解析的题仍停留当前题，方便看解析与记笔记"
+          label="练习答对后自动下一题"
         />
         <Toggle
           checked={!!prefs.reduceMotion}
           onChange={(v) => setPrefs({ reduceMotion: v })}
-          label="减弱动画（考前极速模式）"
-          hint="关闭切题滑入、展开与庆祝动效，适合考前冲刺零延迟连按"
+          label="减弱动画（极速模式）"
         />
       </Card>
 
-      {/* 快捷键速查 */}
-      <ShortcutHelp />
+      {/* 桌面端快捷键速查 */}
+      <div className="hidden md:block">
+        <ShortcutHelp />
+      </div>
 
       {/* 本地数据管理 */}
       <Card className="space-y-4 p-6">

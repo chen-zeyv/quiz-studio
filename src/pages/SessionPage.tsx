@@ -481,29 +481,28 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   return (
     <div className="flex h-full flex-col">
       {/* 顶栏 */}
-      <header className="no-print flex items-center gap-2 border-b border-line bg-surface px-3 py-2.5 sm:gap-3 sm:px-4">
-        <IconButton title="退出（进度自动保存）" onClick={exitSession}>
+      <header className="no-print flex items-center gap-2 border-b border-line bg-surface px-4 py-2.5 sm:gap-3 sm:px-5">
+        <IconButton title="退出" onClick={exitSession}>
           <ChevronLeft size={20} />
         </IconButton>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold">{s.title}</div>
           <div className="text-xs text-muted tabular-nums">
-            {kindLabel} · 第 {idx + 1} / {total} 题 · 已{isExam ? '作答' : isMemorize ? '浏览' : '完成'} {doneCount}
+            {idx + 1} / {total} · {kindLabel}
           </div>
         </div>
         {isExam && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <div
               className={cx(
-                'flex items-center gap-1.5 rounded-theme px-2.5 py-1 font-mono text-sm font-semibold',
+                'flex items-center gap-1 rounded-theme px-2 py-1 font-mono text-xs font-semibold sm:text-sm',
                 paused ? 'bg-warn-soft text-warn' : remaining !== null && remaining < 300 ? 'bg-bad-soft text-bad' : 'bg-surface2',
               )}
-              title={paused ? '已暂停计时' : remaining !== null ? '剩余时间（关闭页面时暂停）' : '已用时间'}
             >
-              <Clock size={15} />
+              <Clock size={14} />
               {remaining !== null ? formatDuration(remaining) : formatDuration(s.elapsedSec)}
             </div>
-            <IconButton title={paused ? '继续考试 (P)' : '暂停计时 (P)'} onClick={togglePause}>
+            <IconButton title={paused ? '继续 (P)' : '暂停 (P)'} onClick={togglePause}>
               {paused ? <Play size={16} className="text-primary" /> : <Pause size={16} />}
             </IconButton>
           </div>
@@ -511,9 +510,9 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         {!isExam && !isMemorize && combo >= 2 && (
           <div
             key={combo}
-            className="animate-pop flex items-center gap-1 rounded-full bg-warn-soft px-2.5 py-1 text-xs font-bold text-warn shadow-2xs tabular-nums"
+            className="animate-pop flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn tabular-nums"
           >
-            <Flame size={14} className="text-warn" /> 连对 ×{combo}
+            <Flame size={13} className="text-warn" /> ×{combo}
           </div>
         )}
         {isMemorize && (
@@ -522,16 +521,15 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
             variant={compactMemorize ? 'primary' : 'soft'}
             icon={<Sparkles size={14} />}
             onClick={() => setCompactMemorize((v) => !v)}
-            title="开启后隐藏长解析正文，仅聚焦题干、答案、考点与口诀"
           >
-            {compactMemorize ? '口诀速背中' : '口诀速背'}
+            速背
           </Button>
         )}
         <IconButton title="快捷键 (?)" onClick={() => setShowHelp((v) => !v)} className="hidden sm:inline-flex">
           <CircleHelp size={18} />
         </IconButton>
         <IconButton
-          title={prefs.focusMode ? '退出沉浸模式' : '沉浸模式（隐藏侧边栏）'}
+          title={prefs.focusMode ? '退出沉浸模式' : '沉浸模式'}
           onClick={() => setPrefs({ focusMode: !prefs.focusMode })}
           className="hidden md:inline-flex"
         >
@@ -546,7 +544,8 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
           </Button>
         ) : (
           <Button size="sm" variant={allDone ? 'primary' : 'secondary'} onClick={() => finish(false)}>
-            {isMemorize ? '结束背题' : '结束并查看结果'}
+            <span className="sm:hidden">完成</span>
+            <span className="hidden sm:inline">{isMemorize ? '结束背题' : '结束并查看结果'}</span>
           </Button>
         )}
       </header>
@@ -587,19 +586,19 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
               </Button>
             </div>
           ) : (
-            <div className="mx-auto px-3 py-4 sm:px-6 sm:py-7" style={{ maxWidth: prefs.contentWidth }}>
+            <div className="mx-auto min-h-full bg-surface px-5 py-5 sm:min-h-0 sm:bg-transparent sm:px-6 sm:py-7" style={{ maxWidth: prefs.contentWidth }}>
               {showHelp && <ShortcutHelp onClose={() => setShowHelp(false)} />}
-              <div className="rounded-2xl border border-line/80 bg-surface p-4 shadow-sm sm:p-7">
+              <div className="sm:rounded-2xl sm:border sm:border-line/80 sm:bg-surface sm:p-7">
 
-              <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
-                {s.unsure[qid] && <Badge tone="warn">不确定</Badge>}
-                {stat?.inWrongBook && <Badge tone="bad">错题本中</Badge>}
-                {q.version > 1 && <Badge>v{q.version}</Badge>}
-                {q.tags.slice(0, 6).map((t) => (
-                  <span key={t}>#{t}</span>
-                ))}
-                <span className="ml-auto hidden sm:inline">{!isMemorize && '右键或点选项右侧图标可排除'}</span>
-              </div>
+              {(s.unsure[qid] || stat?.inWrongBook || q.tags.length > 0) && (
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+                  {s.unsure[qid] && <Badge tone="warn">不确定</Badge>}
+                  {stat?.inWrongBook && <Badge tone="bad">错题</Badge>}
+                  {q.tags.slice(0, 4).map((t) => (
+                    <span key={t}>#{t}</span>
+                  ))}
+                </div>
+              )}
 
               <QuestionView
                 key={qid}
@@ -654,7 +653,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
 
           {/* 底部贴合式操作栏（桌面端 Fluent 贴边条 / 移动端拇指吸底栏） */}
           {!paused && (
-            <footer className="no-print pb-safe shrink-0 border-t border-line bg-surface/95 px-3 py-2.5 backdrop-blur sm:px-6">
+            <footer className="no-print pb-safe shrink-0 border-t border-line bg-surface px-4 py-2.5 sm:px-6">
               <div className="mx-auto flex items-center gap-1.5 sm:gap-2" style={{ maxWidth: prefs.contentWidth }}>
                 <Button size="sm" icon={<ChevronLeft size={16} />} onClick={() => goTo(idx - 1)} disabled={idx === 0} className="h-10 sm:h-9">
                   <span className="hidden sm:inline">上一题</span>

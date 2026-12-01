@@ -100,17 +100,13 @@ export function HomePage() {
   const totalAttempts = summary?.totalAttempts ?? 0;
   const backupDue = totalAttempts > 0 && Date.now() - lastBackupAt > 7 * 86400_000;
   const todayAcc = overview && overview.todayCount > 0 ? Math.round((overview.todayCorrect / overview.todayCount) * 100) : null;
-  const hour = new Date().getHours();
-  const greeting = hour < 6 ? '夜深了，注意休息' : hour < 12 ? '早安，开始今天的学习' : hour < 18 ? '下午好，保持刷题节奏' : '晚上好，来一次高效复盘';
-
   return (
-    <div className="mx-auto max-w-5xl px-4 py-5 sm:px-8 sm:py-8">
-      {/* 柔光低饱和学习头部面板（自然融入画布，不刺眼不突兀） */}
-      <section className="hero-soft mb-7 rounded-2xl border border-line/90 p-5 shadow-2xs sm:p-6">
-        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
+    <div className="mx-auto max-w-5xl px-5 py-5 sm:px-8 sm:py-8">
+      {/* 柔光低饱和学习头部面板 */}
+      <section className="hero-soft mb-6 rounded-2xl border border-line/90 p-5 sm:p-6">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div className="space-y-2">
-            <div className="text-xs font-medium text-primary">{greeting}</div>
-            <h1 className="text-2xl font-bold tracking-tight text-fg sm:text-[26px]">学习主页</h1>
+            <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl">学习主页</h1>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-sm text-muted tabular-nums">
               <span className="flex items-center gap-1.5">
                 <span>今日已刷</span>
@@ -160,11 +156,9 @@ export function HomePage() {
       </section>
 
       {backupDue && (
-        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-warn/25 bg-warn-soft/70 px-4 py-2.5 text-xs sm:text-sm">
-          <TriangleAlert size={16} className="shrink-0 text-warn" />
-          <span className="flex-1 text-fg">
-            {lastBackupAt ? '距离上次备份已超过 7 天' : '你还没有备份过数据'}，建议导出 .qbank.zip 防止清理缓存丢失。
-          </span>
+        <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-warn/25 bg-warn-soft/70 px-4 py-2.5 text-xs sm:text-sm">
+          <TriangleAlert size={15} className="shrink-0 text-warn" />
+          <span className="flex-1 text-fg">{lastBackupAt ? '已超 7 天未备份' : '尚未备份数据'}</span>
           <Button size="sm" variant="ghost" onClick={() => navigate({ name: 'io' })}>
             去备份
           </Button>
@@ -186,7 +180,7 @@ export function HomePage() {
                   key={s.id}
                   style={{ '--stagger-i': idx } as React.CSSProperties}
                   onClick={() => navigate({ name: 'session', sessionId: s.id })}
-                  className="animate-stagger group flex cursor-pointer items-center gap-3 rounded-xl border border-line/90 bg-surface px-4 py-3 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm active:scale-[0.99]"
+                  className="animate-stagger group flex cursor-pointer items-center gap-3 rounded-xl border border-line/90 bg-surface px-4 py-3 transition-colors duration-150 hover:border-primary/40 active:bg-surface2/60"
                 >
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary transition-transform duration-200 group-hover:scale-105">
                     <Play size={15} />
@@ -266,7 +260,7 @@ export function HomePage() {
                 key={b.id}
                 style={{ '--stagger-i': Math.min(idx, 10) } as React.CSSProperties}
                 onClick={() => navigate({ name: 'bank', bankId: b.id })}
-                className="animate-stagger group flex cursor-pointer flex-col rounded-2xl border border-line/90 bg-surface p-5 transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-primary/35 hover:shadow-md active:scale-[0.995]"
+                className="animate-stagger group flex cursor-pointer flex-col rounded-2xl border border-line/90 bg-surface p-5 transition-colors duration-150 hover:border-primary/40 active:bg-surface2/40"
               >
                 <div className="mb-3 flex items-start gap-3.5">
                   {/* 细腻环形进度 */}
@@ -291,9 +285,9 @@ export function HomePage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="truncate text-[15px] font-semibold tracking-tight transition-colors group-hover:text-primary">{b.name}</h3>
-                      <ChevronRight size={16} className="shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />
+                      <ChevronRight size={16} className="shrink-0 text-muted transition-colors group-hover:text-primary" />
                     </div>
-                    <p className="mt-0.5 line-clamp-1 text-xs text-muted">{b.description || '点击进入管理章节、考点与真题套卷'}</p>
+                    {b.description && <p className="mt-0.5 line-clamp-1 text-xs text-muted">{b.description}</p>}
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted tabular-nums">
                       <span>
                         已刷 {s.done}/{s.count} 题
