@@ -44,13 +44,14 @@ const NAV: { route: Route; label: string; shortLabel: string; icon: typeof Libra
   { route: { name: 'settings' }, label: '偏好设置', shortLabel: '设置', icon: Settings, match: ['settings'] },
 ];
 
-/** 桌面端侧边导航：低饱和品牌徽标 + 全局搜索入口 + 底部一键明暗切换 */
+/** 桌面端侧边导航：低饱和品牌徽标 + 全局搜索入口 + 最近题库直达 + 底部一键明暗切换 */
 function DesktopRail({ isDark, onOpenSearch }: { isDark: boolean; onOpenSearch: () => void }) {
   const { route, navigate, setPrefs } = useUI();
   const wrongCount = useLiveQuery(() => db.stats.filter((s) => s.inWrongBook).count(), []) ?? 0;
+  const recentBanks = useLiveQuery(() => db.banks.orderBy('updatedAt').reverse().limit(5).toArray(), []) ?? [];
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform);
   return (
-    <aside className="no-print hidden w-56 shrink-0 flex-col border-r border-line bg-bg md:flex">
+    <aside className="no-print hidden w-60 shrink-0 flex-col border-r border-line bg-bg md:flex">
       <div className="flex items-center gap-3 px-4 py-5">
         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-soft text-primary ring-1 ring-primary/15">
           <BookOpen size={18} />
@@ -65,7 +66,7 @@ function DesktopRail({ isDark, onOpenSearch }: { isDark: boolean; onOpenSearch: 
         <button
           type="button"
           onClick={onOpenSearch}
-          className="flex w-full items-center gap-2 rounded-xl border border-line/80 bg-surface/80 px-3 py-2 text-xs text-muted transition hover:border-primary/40 hover:bg-surface hover:text-fg"
+          className="flex w-full items-center gap-2 rounded-xl border border-line/80 bg-surface/80 px-3 py-2 text-xs text-muted transition-colors hover:border-primary/40 hover:bg-surface hover:text-fg"
         >
           <Search size={14} />
           <span className="flex-1 text-left">全局搜索…</span>
@@ -73,34 +74,62 @@ function DesktopRail({ isDark, onOpenSearch }: { isDark: boolean; onOpenSearch: 
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3">
-        {NAV.map((n) => {
-          const active = n.match.includes(route.name);
-          const Icon = n.icon;
-          return (
-            <button
-              key={n.label}
-              type="button"
-              onClick={() => navigate(n.route)}
-              className={cx(
-                'relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm transition duration-150',
-                active
-                  ? 'bg-surface font-semibold text-fg shadow-sm ring-1 ring-line/80'
-                  : 'text-muted hover:bg-surface/60 hover:text-fg',
-              )}
-            >
-              {active && <span className="animate-indicator-y absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-primary" />}
-              <Icon size={17} className={cx('transition-transform duration-200', active ? 'scale-105 text-primary' : 'group-hover:scale-105')} />
-              <span className="flex-1 text-left">{n.label}</span>
-              {n.route.name === 'wrong' && wrongCount > 0 && (
-                <span className="rounded-full bg-bad px-2 py-0.5 text-[11px] font-bold text-white shadow-xs tabular-nums">
-                  {wrongCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      <div className="flex-1 overflow-y-auto px-3 pb-3">
+        <nav className="space-y-1">
+          {NAV.map((n, idx) => {
+            const active = n.match.includes(route.name);
+            const Icon = n.icon;
+            return (
+              <button
+                key={n.label}
+                type="button"
+                title={`${n.label} (Alt+${idx + 1})`}
+                onClick={() => navigate(n.route)}
+                className={cx(
+                  'relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm transition-colors duration-150',
+                  active
+                    ? 'bg-surface font-semibold text-fg shadow-xs ring-1 ring-line/80'
+                    : 'text-muted hover:bg-surface/60 hover:text-fg',
+                )}
+              >
+                {active && <span className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-primary" />}
+                <Icon size={17} className={active ? 'text-primary' : undefined} />
+                <span className="flex-1 text-left">{n.label}</span>
+                {n.route.name === 'wrong' && wrongCount > 0 && (
+                  <span className="rounded-full bg-bad px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                    {wrongCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {recentBanks.length > 0 && (
+          <div className="mt-5 border-t border-line/70 pt-4">
+            <div className="mb-1.5 px-3 text-[11px] font-semibold tracking-wide text-muted">最近题库</div>
+            <div className="space-y-0.5">
+              {recentBanks.map((b) => {
+                const active = route.name === 'bank' && route.bankId === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => navigate({ name: 'bank', bankId: b.id })}
+                    className={cx(
+                      'flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs transition-colors',
+                      active ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-surface/70 hover:text-fg',
+                    )}
+                  >
+                    <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', active ? 'bg-primary' : 'bg-line')} />
+                    <span className="truncate">{b.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="border-t border-line/70 p-3">
         <button
@@ -188,6 +217,22 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((v) => !v);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (typing || document.querySelector('[role="dialog"]')) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/' && route.name !== 'session') {
+        e.preventDefault();
+        setSearchOpen(true);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-5]$/.test(e.key)) {
+        const item = NAV[Number(e.key) - 1];
+        if (item) {
+          e.preventDefault();
+          navigate(item.route);
+        }
       }
     };
     const onOpen = () => setSearchOpen(true);
@@ -197,7 +242,7 @@ export function App() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('open-command-search', onOpen);
     };
-  }, []);
+  }, [navigate, route.name]);
 
   let page: React.ReactNode;
   switch (route.name) {

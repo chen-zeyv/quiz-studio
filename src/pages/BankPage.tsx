@@ -201,6 +201,25 @@ export function BankPage({ bankId }: { bankId: string }) {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+            <IconButton
+              title="打印 / 导出 PDF"
+              className="hidden sm:inline-flex"
+              disabled={!filtered.length}
+              onClick={() =>
+                setPrintPaper({
+                  id: '__filtered__',
+                  bankId,
+                  name: chapter === '__none__' ? '未分类题目' : chapter ? chapterPathName(chapters, chapter) : '全部题目',
+                  items: filtered.filter((q) => q.type !== 'material').map((q) => ({ questionId: q.id, score: 1 })),
+                  durationMin: 0,
+                  grading: null,
+                  createdAt: 0,
+                  updatedAt: 0,
+                })
+              }
+            >
+              <Printer size={17} />
+            </IconButton>
             <IconButton title="导入 / 导出" onClick={() => navigate({ name: 'io', bankId })}>
               <Upload size={17} />
             </IconButton>
@@ -263,7 +282,7 @@ export function BankPage({ bankId }: { bankId: string }) {
 
       {tab === 'questions' ? (
         <div className="flex min-h-0 flex-1">
-          <aside className="hidden w-56 shrink-0 overflow-y-auto border-r border-line bg-bg/50 px-3 py-4 md:block">
+          <aside className="hidden w-60 shrink-0 overflow-y-auto border-r border-line bg-bg/50 px-3 py-4 md:block xl:w-64">
             <ChapterTree
               bankId={bankId}
               chapters={chapters}

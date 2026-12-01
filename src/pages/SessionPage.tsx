@@ -421,7 +421,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         else if (idx < s.questionIds.length - 1) goTo(idx + 1);
         break;
       case ' ':
-        if (isMemorize) {
+        if (isMemorize || (!isExam && submitted && idx < s.questionIds.length - 1)) {
           e.preventDefault();
           goTo(idx + 1);
         }
@@ -445,6 +445,17 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       case 'g':
       case 'G':
         setCardOpen((v) => !v);
+        break;
+      case 'f':
+      case 'F':
+        setPrefs({ focusMode: !prefs.focusMode });
+        break;
+      case '+':
+      case '=':
+        setPrefs({ fontSize: Math.min(22, prefs.fontSize + 1) });
+        break;
+      case '-':
+        setPrefs({ fontSize: Math.max(13, prefs.fontSize - 1) });
         break;
       case 'p':
       case 'P':
@@ -822,6 +833,19 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                   </IconButton>
                 </div>
               </div>
+              {!isExam && !isMemorize && doneCount > 0 && (
+                <div className="mb-3 grid grid-cols-3 gap-1.5 text-center text-[11px] tabular-nums">
+                  <div className="rounded-lg bg-ok-soft/70 py-1 font-medium text-ok">
+                    对 {s.questionIds.filter((id) => statusOf(id) === 'ok').length}
+                  </div>
+                  <div className="rounded-lg bg-bad-soft/70 py-1 font-medium text-bad">
+                    错 {s.questionIds.filter((id) => statusOf(id) === 'bad').length}
+                  </div>
+                  <div className="rounded-lg bg-surface2 py-1 font-medium text-muted">
+                    剩 {total - doneCount}
+                  </div>
+                </div>
+              )}
             <div className="grid grid-cols-6 gap-2 lg:grid-cols-5 lg:gap-1.5">
               {s.questionIds.map((id, i) => {
                 const st = statusOf(id);
@@ -996,14 +1020,18 @@ export function ShortcutHelp({ onClose }: { onClose?: () => void }) {
     ['Enter', '提交 / 下一题（填空框内也可用）'],
     ['Ctrl + Enter', '在简答输入框中提交'],
     ['← / →', '上一题 / 下一题'],
-    ['空格', '背题模式下一题'],
+    ['空格', '背题或提交后直接下一题'],
     ['S', '收藏 / 取消收藏'],
     ['U', '标记“不确定 / 猜的”'],
     ['E', '原地编辑本题'],
     ['R', '重做本题'],
     ['G', '显示 / 隐藏答题卡'],
+    ['F', '切换沉浸模式（隐藏侧边栏）'],
+    ['+ / -', '放大 / 缩小刷题字号'],
     ['P', '模拟考试暂停 / 继续计时'],
     ['右键选项', '排除法：划掉 / 恢复'],
+    ['⌘K / /', '全局跨库搜索'],
+    ['Alt + 1~5', '快速切换主导航页面'],
     ['Esc', '关闭弹窗'],
   ];
   return (

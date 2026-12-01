@@ -123,7 +123,7 @@ function SvgTrendLine({
 }
 
 /** 首页动态进步分析看板：支持 14天/30天正确率曲线与模考成绩曲线切换 */
-export function ProgressAnalyticsCard({ attempts, sessions }: { attempts: Attempt[]; sessions: Session[] }) {
+export function ProgressAnalyticsCard({ attempts, sessions, className }: { attempts: Attempt[]; sessions: Session[]; className?: string }) {
   const [view, setView] = useState<'14d' | '30d' | 'exam'>('14d');
   const days = view === '30d' ? 30 : 14;
   const trend = useMemo(() => computeProgressTrend(attempts, sessions, days), [attempts, sessions, days]);
@@ -157,7 +157,7 @@ export function ProgressAnalyticsCard({ attempts, sessions }: { attempts: Attemp
   if (!hasAny) return null;
 
   return (
-    <Card className="mb-6 p-4 sm:p-5">
+    <Card className={cx('mb-6 p-4 sm:p-5', className)}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold text-fg">进步曲线</h2>

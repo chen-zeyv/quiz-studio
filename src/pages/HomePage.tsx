@@ -107,12 +107,14 @@ export function HomePage() {
 
   const overview = summary?.overview;
   const totalAttempts = summary?.totalAttempts ?? 0;
+  const hasTrendData = !!(summary && (summary.attempts.length > 0 || summary.sessions.some((s) => s.kind === 'exam' && s.status === 'finished')));
   const backupDue = totalAttempts > 0 && Date.now() - lastBackupAt > 7 * 86400_000;
   const todayAcc = overview && overview.todayCount > 0 ? Math.round((overview.todayCorrect / overview.todayCount) * 100) : null;
   return (
-    <div className="mx-auto max-w-5xl px-4 py-4 sm:px-8 sm:py-8">
-      {/* 移动端仪表盘式学习头部：三列清晰指标 + 均衡操作栏 */}
-      <section className="hero-soft mb-5 rounded-2xl border border-line/75 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:mb-6 sm:p-6">
+    <div className="mx-auto max-w-6xl px-4 py-4 sm:px-8 sm:py-8">
+      {/* 桌面端宽屏并排驾驶舱（学习概览 + 进步曲线），移动端自然纵向排布 */}
+      <div className={cx('mb-5 grid gap-5 sm:mb-6', hasTrendData && 'xl:grid-cols-[1.05fr_1fr] xl:items-stretch')}>
+      <section className="hero-soft flex flex-col justify-between rounded-2xl border border-line/75 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h1 className="text-lg font-bold tracking-tight text-fg sm:text-2xl">学习主页</h1>
           <button
@@ -199,7 +201,8 @@ export function HomePage() {
         </div>
       </section>
 
-      {summary && <ProgressAnalyticsCard attempts={summary.attempts} sessions={summary.sessions} />}
+      {summary && <ProgressAnalyticsCard attempts={summary.attempts} sessions={summary.sessions} className="mb-0" />}
+      </div>
 
       {backupDue && (
         <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-warn/25 bg-warn-soft/70 px-4 py-2.5 text-xs sm:text-sm">
@@ -308,7 +311,7 @@ export function HomePage() {
           />
         </div>
       ) : (
-        <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
           {banks?.map((b, idx) => {
             const s = summary?.byBank.get(b.id) ?? { count: 0, done: 0, total: 0, correct: 0, wrong: 0, due: 0 };
             const progress = s.count ? Math.round((s.done / s.count) * 100) : 0;

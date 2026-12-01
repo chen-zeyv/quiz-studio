@@ -13,10 +13,11 @@
     "windows": [
       {
         "title": "刷题工作台 · Quiz Studio",
-        "width": 1200,
-        "height": 800,
+        "width": 1280,
+        "height": 840,
         "minWidth": 420,
         "minHeight": 640,
+        "center": true,
         "resizable": true
       }
     ],
