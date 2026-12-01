@@ -5,6 +5,7 @@ import { shouldLockOrder } from './shuffle';
 import { computeProgressTrend, computeStudyOverview, deriveStats, emptyStat } from './stats';
 import { appendMissing, mergeByUpdatedAt } from './merge';
 import { selectQuestions } from './session';
+import { computeResult } from './result';
 import type { Attempt, Session } from '../db/types';
 
 const q = (over: Partial<Question>): Question => ({
@@ -175,7 +176,7 @@ describe('deriveStats (wrong book state machine + SRS)', () => {
   });
 });
 
-describe('session selection (due & weak)', () => {
+describe('session selection (due, weak & material grouping)', () => {
   it('selects due questions ordered by earliest nextReviewAt', () => {
     const nowMs = 10_000;
     const qs = [q({ id: 'q1' }), q({ id: 'q2' }), q({ id: 'q3' })];
@@ -186,6 +187,39 @@ describe('session selection (due & weak)', () => {
     ]);
     const ids = selectQuestions(qs, [], stats, { chapterIds: null, tags: [], types: [], order: 'due', limit: 0 }, () => 0.5, nowMs);
     expect(ids).toEqual(['q2', 'q1']);
+  });
+
+  it('keeps material sub-questions together when shuffling randomly', () => {
+    const qs = [
+      q({ id: 'p1', type: 'material' }),
+      q({ id: 'c1', parentId: 'p1', createdAt: 1 }),
+      q({ id: 'c2', parentId: 'p1', createdAt: 2 }),
+      q({ id: 'solo1', createdAt: 3 }),
+      q({ id: 'solo2', createdAt: 4 }),
+    ];
+    const ids = selectQuestions(qs, [], new Map(), { chapterIds: null, tags: [], types: [], order: 'random', limit: 0 }, () => 0.3);
+    const i1 = ids.indexOf('c1');
+    const i2 = ids.indexOf('c2');
+    expect(i2 - i1).toBe(1);
+  });
+
+  it('rounds fractional fullScore cleanly without float artifacts', () => {
+    const q1 = q({ id: 'q1', answer: ['b'] });
+    const q2 = q({ id: 'q2', answer: ['b'] });
+    const q3 = q({ id: 'q3', answer: ['b'] });
+    const session = {
+      id: 's',
+      bankId: 'b',
+      kind: 'exam',
+      questionIds: ['q1', 'q2', 'q3'],
+      answers: { q1: ['b'], q2: ['b'], q3: ['b'] },
+      submitted: {},
+      selfGrades: {},
+      scores: { q1: 0.1, q2: 0.2, q3: 0.3 },
+    } as unknown as Session;
+    const { result } = computeResult(session, new Map([['q1', q1], ['q2', q2], ['q3', q3]]), DEFAULT_GRADING);
+    expect(result.fullScore).toBe(0.6);
+    expect(result.score).toBe(0.6);
   });
 });
 

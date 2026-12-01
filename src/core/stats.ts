@@ -79,14 +79,21 @@ export function isReviewDue(stat: Pick<QuestionStat, 'nextReviewAt'> | undefined
   return !!stat?.nextReviewAt && stat.nextReviewAt > 0 && stat.nextReviewAt <= nowMs;
 }
 
+export interface DayActivity {
+  date: string;
+  label: string;
+  count: number;
+}
+
 export interface StudyOverview {
   todayCount: number;
   todayCorrect: number;
   streakDays: number;
   dueCount: number;
+  last7Days: DayActivity[];
 }
 
-/** 首页学习看板统计：今日题量、今日正确率、连续学习天数、到期复习题数 */
+/** 首页学习看板统计：今日题量、今日正确率、连续学习天数、到期复习题数及近 7 天打卡 */
 export function computeStudyOverview(attempts: Attempt[], stats: QuestionStat[], nowMs = Date.now()): StudyOverview {
   const dayKey = (ts: number) => {
     const d = new Date(ts);
@@ -95,12 +102,12 @@ export function computeStudyOverview(attempts: Attempt[], stats: QuestionStat[],
   const todayStr = dayKey(nowMs);
   let todayCount = 0;
   let todayCorrect = 0;
-  const activeDays = new Set<string>();
+  const countByDay = new Map<string, number>();
 
   for (const a of attempts) {
     if (a.kind === 'memorize' || a.correct === null) continue;
     const k = dayKey(a.createdAt);
-    activeDays.add(k);
+    countByDay.set(k, (countByDay.get(k) ?? 0) + 1);
     if (k === todayStr) {
       todayCount++;
       if (a.correct) todayCorrect++;
@@ -111,12 +118,23 @@ export function computeStudyOverview(attempts: Attempt[], stats: QuestionStat[],
   const cursor = new Date(nowMs);
   cursor.setHours(12, 0, 0, 0);
   // 若今天尚未刷题，允许从昨天开始计算连续学习天数
-  if (!activeDays.has(dayKey(cursor.getTime()))) {
+  if (!countByDay.has(dayKey(cursor.getTime()))) {
     cursor.setDate(cursor.getDate() - 1);
   }
-  while (activeDays.has(dayKey(cursor.getTime()))) {
+  while (countByDay.has(dayKey(cursor.getTime()))) {
     streakDays++;
     cursor.setDate(cursor.getDate() - 1);
+  }
+
+  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  const last7Days: DayActivity[] = [];
+  const d7 = new Date(nowMs);
+  d7.setHours(12, 0, 0, 0);
+  d7.setDate(d7.getDate() - 6);
+  for (let i = 0; i < 7; i++) {
+    const date = dayKey(d7.getTime());
+    last7Days.push({ date, label: i === 6 ? '今' : WEEK[d7.getDay()], count: countByDay.get(date) ?? 0 });
+    d7.setDate(d7.getDate() + 1);
   }
 
   let dueCount = 0;
@@ -124,7 +142,7 @@ export function computeStudyOverview(attempts: Attempt[], stats: QuestionStat[],
     if (isReviewDue(s, nowMs)) dueCount++;
   }
 
-  return { todayCount, todayCorrect, streakDays, dueCount };
+  return { todayCount, todayCorrect, streakDays, dueCount, last7Days };
 }
 
 export interface DailyTrendPoint {

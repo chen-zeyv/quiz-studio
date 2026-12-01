@@ -108,9 +108,27 @@ export function selectQuestions(
   });
 
   switch (filter.order) {
-    case 'random':
-      pool = shuffle(pool, rand);
+    case 'random': {
+      // 将同一材料题下的子题作为整体单元洗牌，避免阅读材料时子题被打散
+      const groups = new Map<string, Question[]>();
+      const units: Question[][] = [];
+      for (const q of pool) {
+        if (q.parentId) {
+          let g = groups.get(q.parentId);
+          if (!g) {
+            g = [];
+            groups.set(q.parentId, g);
+            units.push(g);
+          }
+          g.push(q);
+        } else {
+          units.push([q]);
+        }
+      }
+      for (const g of groups.values()) g.sort((a, b) => a.createdAt - b.createdAt);
+      pool = shuffle(units, rand).flat();
       break;
+    }
     case 'due':
       pool = pool.slice().sort((a, b) => (stats.get(a.id)?.nextReviewAt ?? 0) - (stats.get(b.id)?.nextReviewAt ?? 0));
       break;

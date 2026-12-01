@@ -37,7 +37,16 @@ export function computeResult(
     if (g.correct) correctCount++;
     else wrongCount++;
   }
-  return { result: { score: Math.round(score * 100) / 100, fullScore, correctCount, wrongCount, pendingCount }, per };
+  return {
+    result: {
+      score: Math.round(score * 100) / 100,
+      fullScore: Math.round(fullScore * 100) / 100,
+      correctCount,
+      wrongCount,
+      pendingCount,
+    },
+    per,
+  };
 }
 
 export function formatDuration(sec: number): string {

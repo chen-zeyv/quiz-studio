@@ -181,6 +181,33 @@ export function HomePage() {
           </button>
         </div>
 
+        {overview && overview.last7Days.some((d) => d.count > 0) && (
+          <div className="mt-3.5 flex items-center justify-between gap-2 rounded-xl bg-surface/80 px-3 py-2 ring-1 ring-line/50">
+            <span className="text-[11px] font-medium text-muted">近 7 天</span>
+            <div className="flex items-center gap-1.5">
+              {overview.last7Days.map((d) => {
+                const level = d.count === 0 ? 0 : d.count < 10 ? 1 : d.count < 30 ? 2 : 3;
+                return (
+                  <div key={d.date} title={`${d.date}：刷题 ${d.count} 题`} className="flex flex-col items-center gap-1">
+                    <span
+                      className={cx(
+                        'h-2.5 w-5 rounded-sm transition-colors sm:w-6',
+                        level === 0 && 'bg-surface2',
+                        level === 1 && 'bg-primary/35',
+                        level === 2 && 'bg-primary/65',
+                        level === 3 && 'bg-primary',
+                      )}
+                    />
+                    <span className={cx('text-[10px] leading-none', d.label === '今' ? 'font-semibold text-primary' : 'text-muted')}>
+                      {d.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="mt-4 flex items-center gap-2.5">
           {overview && overview.dueCount > 0 ? (
             <Button variant="primary" className="h-10 flex-1 sm:h-9.5 sm:flex-none" icon={<Sparkles size={15} />} onClick={startDueReview}>

@@ -192,6 +192,13 @@ export function SettingsPage() {
             />
           </Field>
         </div>
+
+        <div className="rounded-xl border border-line/70 bg-bg/60 px-4 py-3">
+          <div className="mb-1 text-[11px] font-medium text-muted">阅读字号实时预览</div>
+          <div className="font-reading leading-relaxed text-fg" style={{ fontSize: prefs.fontSize }}>
+            1. 实践是检验真理的唯一标准，这是一段用于预览当前字号（{prefs.fontSize}px）与阅读字体的示例题干。
+          </div>
+        </div>
       </Card>
 
       {/* 刷题行为 */}

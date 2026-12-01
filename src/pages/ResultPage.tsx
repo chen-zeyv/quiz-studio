@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, Printer, RotateCcw, Trophy } from 'lucide-react';
 import { db } from '../db/schema';
-import { DEFAULT_GRADING, type Attempt, type GradingRules, type Question, type SelfGrade } from '../db/types';
+import { DEFAULT_GRADING, QUESTION_TYPE_LABEL, type Attempt, type GradingRules, type Question, type QuestionType, type SelfGrade } from '../db/types';
 import { getGrading, rebuildStats, saveSession } from '../db/repo';
 import { startListSession, startPaperExam } from '../db/sessionService';
 import { computeResult, formatDuration } from '../core/result';
 import { grade } from '../core/grading';
+import { triggerFeedback } from '../core/feedback';
 import { useUI } from '../store/ui';
 import { QuestionView } from '../components/QuestionView';
 import { PrintModal } from '../components/PrintModal';
@@ -41,6 +42,7 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
   const s = useLiveQuery(() => db.sessions.get(sessionId), [sessionId]);
   const [rules, setRules] = useState<GradingRules>(DEFAULT_GRADING);
   const [filter, setFilter] = useState<Filter>('all');
+  const [typeFilter, setTypeFilter] = useState<QuestionType | ''>('');
   const [printOpen, setPrintOpen] = useState(false);
 
   useEffect(() => {
@@ -97,7 +99,29 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
     await rebuildStats([qid]);
   };
 
+  const typeBreakdown = (() => {
+    const order: QuestionType[] = ['single', 'multiple', 'judge', 'fill', 'subjective'];
+    const map = new Map<QuestionType, { count: number; correct: number; score: number; full: number }>();
+    for (const id of s.questionIds) {
+      const q = qmap.get(id);
+      if (!q || q.type === 'material') continue;
+      const g = per[id];
+      const full = isExam ? (s.scores[id] ?? 1) : 1;
+      const entry = map.get(q.type) ?? { count: 0, correct: 0, score: 0, full: 0 };
+      entry.count++;
+      entry.full = Math.round((entry.full + full) * 100) / 100;
+      if (g && g.correct !== null) {
+        if (g.correct) entry.correct++;
+        entry.score = Math.round((entry.score + g.ratio * full) * 100) / 100;
+      }
+      map.set(q.type, entry);
+    }
+    return order.filter((t) => map.has(t)).map((t) => ({ type: t, ...map.get(t)! }));
+  })();
+
   const visible = s.questionIds.filter((id) => {
+    const q = qmap.get(id);
+    if (typeFilter && q?.type !== typeFilter) return false;
     const g = per[id];
     if (filter === 'wrong') return g && g.correct === false;
     if (filter === 'pending') return !g || g.correct === null;
@@ -198,6 +222,60 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
           <Stat label={isExam ? '待评' : '未完成'} value={result.pendingCount} />
         </div>
       </Card>
+
+      {typeBreakdown.length > 1 && (
+        <Card className="mb-5 p-4 sm:p-5">
+          <div className="mb-2.5 flex items-center justify-between text-xs text-muted">
+            <span className="font-semibold text-fg">各题型表现</span>
+            {typeFilter && (
+              <button type="button" onClick={() => setTypeFilter('')} className="text-primary hover:underline">
+                清除题型筛选
+              </button>
+            )}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {typeBreakdown.map((item) => {
+              const rate = item.count ? Math.round((item.correct / item.count) * 100) : 0;
+              const active = typeFilter === item.type;
+              return (
+                <button
+                  key={item.type}
+                  type="button"
+                  onClick={() => {
+                    triggerFeedback('tap');
+                    setTypeFilter(active ? '' : item.type);
+                  }}
+                  className={cx(
+                    'rounded-xl border px-3 py-2.5 text-left transition-colors',
+                    active ? 'border-primary bg-primary-soft/70' : 'border-line/70 bg-bg/60 hover:bg-surface2/60',
+                  )}
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-fg">{QUESTION_TYPE_LABEL[item.type]}</span>
+                    <span className={cx('font-semibold tabular-nums', rate >= 80 ? 'text-ok' : rate >= 60 ? 'text-warn' : 'text-bad')}>{rate}%</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2">
+                    <div
+                      className={cx('h-full rounded-full', rate >= 80 ? 'bg-ok' : rate >= 60 ? 'bg-warn' : 'bg-bad')}
+                      style={{ width: `${rate}%` }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted tabular-nums">
+                    <span>
+                      对 {item.correct}/{item.count}
+                    </span>
+                    {isExam && (
+                      <span>
+                        {item.score}/{item.full} 分
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {rounds && rounds.length > 1 && (
         <Card className="mb-6 p-5">

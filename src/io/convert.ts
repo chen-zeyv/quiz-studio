@@ -156,7 +156,10 @@ export async function importParsed(bankId: string, items: ParsedQuestion[], opts
       existingByFp.set(fp, unitIds);
     }
   }
-  if (out.length) await db.questions.bulkAdd(out);
+  if (out.length) {
+    await db.questions.bulkAdd(out);
+    await db.banks.update(bankId, { updatedAt: now() });
+  }
 
   const answerableIds = out.filter((q) => q.type !== 'material').map((q) => q.id);
   const uniquePaperIds = Array.from(new Set(paperQuestionIds));
