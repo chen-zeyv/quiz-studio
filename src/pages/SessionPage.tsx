@@ -579,10 +579,9 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-warn-soft text-warn">
                 <Pause size={28} />
               </div>
-              <div className="text-lg font-semibold">模拟考试已暂停</div>
-              <p className="max-w-sm text-sm text-muted">计时已暂停，题目已暂时隐藏。准备好后点击下方按钮继续作答。</p>
+              <div className="text-lg font-semibold">已暂停</div>
               <Button variant="primary" icon={<Play size={16} />} onClick={togglePause}>
-                继续考试 (P)
+                继续考试
               </Button>
             </div>
           ) : (
@@ -690,8 +689,8 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                     </Button>
                   )}
                   {idx < total - 1 ? (
-                    <Button variant={reveal || isExam ? 'primary' : 'secondary'} onClick={() => goTo(idx + 1)} className="h-10 px-4 sm:h-9">
-                      下一题 <ChevronRight size={16} />
+                    <Button variant={reveal || isExam ? 'primary' : 'secondary'} onClick={() => goTo(idx + 1)} className="h-10 px-3 sm:h-9 sm:px-4">
+                      <span className={cx(!reveal && !isExam && 'hidden sm:inline')}>下一题</span> <ChevronRight size={16} />
                     </Button>
                   ) : (
                     <Button variant="primary" onClick={() => finish(false)} className="h-10 px-4 sm:h-9">
@@ -708,7 +707,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         {cardOpen && (
           <>
             <div className="no-print fixed inset-0 z-30 bg-black/40 backdrop-blur-[1px] lg:hidden" onClick={() => setCardOpen(false)} />
-            <aside className="no-print animate-sheet-up lg:animate-panel-in pb-safe fixed inset-x-0 bottom-0 z-40 max-h-[70vh] shrink-0 overflow-y-auto rounded-t-2xl border-t border-line bg-surface p-4 shadow-2xl lg:static lg:z-auto lg:max-h-none lg:w-64 lg:rounded-none lg:border-l lg:border-t-0 lg:bg-bg/50 lg:shadow-none">
+            <aside className="no-print animate-sheet-up lg:animate-panel-in pb-safe fixed inset-x-0 bottom-0 z-40 max-h-[70dvh] shrink-0 overflow-y-auto rounded-t-2xl border-t border-line bg-surface px-5 py-4 shadow-xl lg:static lg:z-auto lg:max-h-none lg:w-64 lg:rounded-none lg:border-l lg:border-t-0 lg:bg-bg/50 lg:p-4 lg:shadow-none">
               <div className="mb-2 flex justify-center lg:hidden">
                 <span className="h-1 w-9 rounded-full bg-line" />
               </div>
@@ -811,7 +810,7 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
       <Textarea
         rows={3}
         value={text}
-        placeholder="思路、易错点、记忆口诀…（失焦或切题自动保存）"
+        placeholder="记录笔记或口诀（自动保存）"
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {
           if (text !== savedRef.current) {
@@ -849,17 +848,15 @@ function HistoryPanel({ attempts }: { attempts: Attempt[] }) {
               resp = a.response.map((r) => String.fromCharCode(65 + snap.options.findIndex((o) => o.id === r))).join('');
             if (snap.type === 'judge') resp = a.response[0] === 'true' ? '√' : a.response[0] === 'false' ? '×' : '';
             return (
-              <div key={a.id} className="flex items-center gap-3 rounded-theme bg-surface2 px-3 py-1.5 text-xs">
-                <span className="w-32 shrink-0 text-muted">{new Date(a.createdAt).toLocaleString()}</span>
+              <div key={a.id} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-theme bg-surface2 px-3 py-1.5 text-xs">
+                <span className="shrink-0 text-muted tabular-nums">{new Date(a.createdAt).toLocaleString()}</span>
                 <Badge tone={a.correct === null ? 'default' : a.correct ? 'ok' : 'bad'}>{a.correct === null ? '未评' : a.correct ? '对' : '错'}</Badge>
                 {a.unsure && <Badge tone="warn">不确定</Badge>}
                 <span className="min-w-0 flex-1 truncate">作答：{resp || '（空）'}</span>
-                <span className="text-muted">{a.kind === 'exam' ? '模考' : '练习'}</span>
                 <span className="text-muted">{a.durationMs ? formatDuration(a.durationMs / 1000) : ''}</span>
               </div>
             );
           })}
-          <div className="text-[11px] text-muted">字母按原始选项顺序显示；记录保存作答当时的题面快照。</div>
         </div>
       )}
     </div>

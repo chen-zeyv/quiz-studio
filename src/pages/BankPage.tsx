@@ -209,8 +209,8 @@ export function BankPage({ bankId }: { bankId: string }) {
             <Button size="sm" icon={<GraduationCap size={15} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
               模考
             </Button>
-            <Button variant="soft" icon={<Upload size={15} />} onClick={() => navigate({ name: 'io', bankId })}>
-              导入文件
+            <Button size="sm" variant="soft" icon={<Upload size={15} />} onClick={() => navigate({ name: 'io', bankId })}>
+              导入
             </Button>
             <IconButton title="导出 / 备份" onClick={() => navigate({ name: 'io', bankId })}>
               <Download size={17} />
@@ -427,7 +427,7 @@ export function BankPage({ bankId }: { bankId: string }) {
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 z-10 bg-bg text-left text-xs text-muted">
                     <tr className="border-b border-line">
-                      <th className="w-9 py-2 pl-4 sm:w-10 sm:pl-6">
+                      <th className="w-9 py-2 pl-5 sm:w-10 sm:pl-6">
                         <input
                           type="checkbox"
                           checked={allSelected}
@@ -438,7 +438,7 @@ export function BankPage({ bankId }: { bankId: string }) {
                       <th className="py-2">题目</th>
                       <th className="hidden w-36 py-2 sm:table-cell">章节</th>
                       <th className="hidden w-24 py-2 sm:table-cell">作答</th>
-                      <th className="w-24 py-2 pr-4 sm:w-28 sm:pr-6" />
+                      <th className="w-18 py-2 pr-4 sm:w-28 sm:pr-6" />
                     </tr>
                   </thead>
                   <tbody>
@@ -448,7 +448,7 @@ export function BankPage({ bankId }: { bankId: string }) {
                       const chName = chapterPathName(chapters, q.chapterId);
                       return (
                         <tr key={q.id} className={cx('group border-b border-line hover:bg-surface', selected.has(q.id) && 'bg-primary-soft/50')}>
-                          <td className="py-2.5 pl-4 align-top sm:pl-6">
+                          <td className="py-2.5 pl-5 align-top sm:pl-6">
                             <input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSel(q.id)} className="mt-1 accent-[var(--primary)]" />
                           </td>
                           <td className="cursor-pointer py-2.5 pr-2 sm:pr-4" onClick={() => setEditor({ open: true, id: q.id })}>
@@ -467,7 +467,7 @@ export function BankPage({ bankId }: { bankId: string }) {
                                   <div className="mt-1 flex flex-wrap gap-1">
                                     {s?.inWrongBook && <Badge tone="bad">错题</Badge>}
                                     {q.version > 1 && <Badge>v{q.version}</Badge>}
-                                    {q.tags.map((t) => (
+                                    {q.tags.slice(0, 4).map((t) => (
                                       <span key={t} className="text-xs text-muted">
                                         #{t}
                                       </span>
@@ -483,14 +483,14 @@ export function BankPage({ bankId }: { bankId: string }) {
                           <td className="hidden py-2.5 align-top text-xs text-muted sm:table-cell">
                             {q.type === 'material' ? '—' : s && s.total ? `${s.total} 次 · ${acc}%` : '未做'}
                           </td>
-                          <td className="py-2 pr-3 text-right align-top sm:pr-6">
+                          <td className="py-2 pr-4 text-right align-top sm:pr-6">
                             <div className="flex justify-end gap-0.5">
                               {q.type !== 'material' && (
                                 <IconButton title={s?.starred ? '取消收藏' : '收藏'} onClick={() => toggleStar(q.id, bankId)}>
                                   <Star size={15} className={s?.starred ? 'fill-warn text-warn' : ''} />
                                 </IconButton>
                               )}
-                              <IconButton title="编辑" onClick={() => setEditor({ open: true, id: q.id })}>
+                              <IconButton title="编辑" className="hidden sm:inline-flex" onClick={() => setEditor({ open: true, id: q.id })}>
                                 <Pencil size={15} />
                               </IconButton>
                               <IconButton
@@ -756,7 +756,7 @@ function FilesTab({
   const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`);
 
   return (
-    <div className="flex-1 overflow-y-auto p-6">
+    <div className="flex-1 overflow-y-auto px-5 py-5 sm:p-6">
       {/* 快捷多文件拖入区 */}
       <div
         className="mb-6 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-theme border-2 border-dashed border-line bg-surface px-6 py-6 text-center transition hover:border-primary hover:bg-primary-soft/40"
@@ -913,7 +913,7 @@ function KnowledgeTab({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+    <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
       {/* 一体化状态与操作条（去 4 卡片堆叠） */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-theme bg-bg px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm tabular-nums">
@@ -1025,7 +1025,7 @@ function PapersTab({
     );
   }
   return (
-    <div className="grid gap-4 overflow-y-auto p-4 sm:grid-cols-2 sm:p-6 xl:grid-cols-3">
+    <div className="grid gap-4 overflow-y-auto px-5 py-5 sm:grid-cols-2 sm:p-6 xl:grid-cols-3">
       {papers.map((p) => {
         const rounds = sessions.filter((s) => s.paperId === p.id && s.status === 'finished');
         const draft = sessions.find((s) => s.paperId === p.id && s.status === 'active');

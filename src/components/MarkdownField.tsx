@@ -60,10 +60,9 @@ export function MarkdownField({
         <button type="button" className="flex items-center gap-1 rounded px-2 py-1 hover:bg-surface" onClick={() => fileRef.current?.click()} title="插入图片（也可直接粘贴）">
           <ImagePlus size={12} /> 图片
         </button>
-        <button type="button" className="flex items-center gap-1 rounded px-2 py-1 hover:bg-surface" onClick={() => insert('$  $')} title="插入行内公式 $...$，独立公式用 $$...$$">
+        <button type="button" className="flex items-center gap-1 rounded px-2 py-1 hover:bg-surface" onClick={() => insert('$  $')} title="插入公式">
           <Sigma size={12} /> 公式
         </button>
-        <span className="ml-auto hidden sm:inline">支持 Markdown · $LaTeX$ · ```代码```</span>
         <input
           ref={fileRef}
           type="file"

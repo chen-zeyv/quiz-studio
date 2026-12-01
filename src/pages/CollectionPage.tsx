@@ -64,8 +64,8 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
           <h1 className="text-xl font-bold sm:text-2xl">{title}</h1>
           <Badge>{list.length}</Badge>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select className="w-40 sm:w-44" value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <Select className="min-w-[120px] flex-1 sm:w-44 sm:flex-none" value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
             <option value="">全部题库</option>
             {banksWithItems.map((b) => (
               <option key={b.id} value={b.id}>
@@ -79,7 +79,7 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
             </Button>
           )}
           <Button size="sm" variant="ghost" icon={<Printer size={14} />} onClick={() => setPrintOpen(true)} disabled={!list.length}>
-            打印 / PDF
+            打印<span className="hidden sm:inline"> / PDF</span>
           </Button>
           <Button size="sm" icon={<BookOpenText size={14} />} onClick={() => start(true)} disabled={!list.length}>
             背题
@@ -158,7 +158,7 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
                   </div>
                 </div>
                 {open && (
-                  <div className="border-t border-line/70 bg-bg/40 px-4 py-5 sm:px-6">
+                  <div className="border-t border-line/70 bg-bg/40 px-5 py-5 sm:px-6">
                     <QuestionView question={q} parent={q.parentId ? data.parents.get(q.parentId) : null} response={[]} reveal disabled fontSize={prefs.fontSize} />
                     {st.note && (
                       <div className="mt-4 rounded-theme border-l-[3px] border-l-warn bg-warn-soft/50 px-4 py-3 text-sm">
