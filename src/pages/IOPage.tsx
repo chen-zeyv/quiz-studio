@@ -307,15 +307,15 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
       const stamp = new Date().toISOString().slice(0, 10);
       const label = ids.length === 1 ? (banks.find((b) => b.id === ids[0])?.name ?? '题库') : `${ids.length}个题库`;
       const safe = label.replace(/[\\/:*?"<>|]/g, '_');
-      if (fmt === 'zip') downloadBlob(await exportQBankZip(ids, withProgress), `${safe}-${stamp}.qbank.zip`);
-      else if (fmt === 'json') downloadBlob(await exportJson(ids, withProgress), `${safe}-${stamp}.json`);
+      let msg = '导出完成';
+      if (fmt === 'zip') msg = await downloadBlob(await exportQBankZip(ids, withProgress), `${safe}-${stamp}.qbank.zip`);
+      else if (fmt === 'json') msg = await downloadBlob(await exportJson(ids, withProgress), `${safe}-${stamp}.json`);
       else if (fmt === 'xlsx') {
         const { exportExcel } = await import('../io/spreadsheet');
-        await exportExcel(ids, `${safe}-${stamp}.xlsx`);
-      }
-      else downloadBlob(await exportMarkdown(ids), `${safe}-${stamp}.md`);
+        msg = await exportExcel(ids, `${safe}-${stamp}.xlsx`);
+      } else msg = await downloadBlob(await exportMarkdown(ids), `${safe}-${stamp}.md`);
       if (fmt === 'zip' && withProgress && ids.length === banks.length) setPrefs({ lastBackupAt: Date.now() });
-      toast('导出完成', 'ok');
+      toast(msg, 'ok');
     } finally {
       setBusy(false);
     }
@@ -408,7 +408,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                   icon={<FileSpreadsheet size={14} />}
                   onClick={async () => {
                     const { downloadTemplate } = await import('../io/spreadsheet');
-                    downloadTemplate();
+                    toast(await downloadTemplate(), 'ok');
                   }}
                 >
                   下载 Excel 模板
@@ -417,7 +417,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                   size="sm"
                   variant="ghost"
                   icon={<FileCode2 size={14} />}
-                  onClick={() => downloadBlob(new Blob([MD_HELP], { type: 'text/markdown' }), 'Markdown题库格式说明.md')}
+                  onClick={async () => toast(await downloadBlob(new Blob([MD_HELP], { type: 'text/markdown' }), 'Markdown题库格式说明.md'), 'ok')}
                 >
                   下载文本排版说明
                 </Button>

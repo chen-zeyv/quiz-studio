@@ -74,7 +74,7 @@ jobs:
 
       - name: 初始化 Capacitor Android 工程
         run: |
-          npm install --no-save @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7
+          npm install --no-save @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7 @capacitor/filesystem@^7 @capacitor/share@^7
           npx cap add android
           mkdir -p assets
           convert -background none -density 384 public/icon.svg -resize 1024x1024 assets/icon-only.png || true

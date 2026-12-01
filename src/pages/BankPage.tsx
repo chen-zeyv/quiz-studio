@@ -905,8 +905,8 @@ function KnowledgeTab({
     try {
       const blob = await exportCramSheetMarkdown(bankId);
       const safe = bankName.replace(/[\\/:*?"<>|]/g, '_');
-      downloadBlob(blob, `${safe}-考前口诀速背清单.md`);
-      toast('已导出考前口诀速背清单 (.md)', 'ok');
+      const msg = await downloadBlob(blob, `${safe}-考前口诀速背清单.md`);
+      toast(msg, 'ok');
     } finally {
       setExporting(false);
     }

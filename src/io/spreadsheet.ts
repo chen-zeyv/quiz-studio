@@ -4,6 +4,7 @@ import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type Question } from '../db/types';
 import { letterOf } from '../core/shuffle';
 import { chapterPathName } from '../components/chapterUtils';
+import { downloadBlob } from './qbank';
 
 /**
  * Excel / CSV 模板列：
@@ -125,10 +126,12 @@ export async function exportExcel(bankIds: string[], filename: string) {
   ws['!cols'] = header.map((h) => ({ wch: h === '题干' || h === '解析' ? 38 : h.startsWith('选项') ? 18 : 12 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '题目');
-  XLSX.writeFile(wb, filename);
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return downloadBlob(blob, filename);
 }
 
-export function downloadTemplate() {
+export async function downloadTemplate() {
   const header = ['题型', '题干', '选项A', '选项B', '选项C', '选项D', '选项E', '答案', '解析', '章节', '标签', '难度'];
   const rows = [
     header,
@@ -142,5 +145,7 @@ export function downloadTemplate() {
   ws['!cols'] = header.map((h) => ({ wch: h === '题干' || h === '解析' ? 36 : 12 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, '题目');
-  XLSX.writeFile(wb, '题库导入模板.xlsx');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return downloadBlob(blob, '题库导入模板.xlsx');
 }

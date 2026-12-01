@@ -380,13 +380,77 @@ export function simpleJsonToParsed(list: unknown[]): ParsedQuestion[] {
   });
 }
 
-export function downloadBlob(blob: Blob, filename: string) {
+interface CapFilesystemPlugin {
+  writeFile(opts: { path: string; data: string; directory: string; recursive?: boolean }): Promise<{ uri: string }>;
+}
+interface CapSharePlugin {
+  share(opts: { title?: string; text?: string; url?: string; dialogTitle?: string }): Promise<unknown>;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error('读取文件失败'));
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * 跨平台保存/导出文件：
+ * - Android / iOS Capacitor 原生壳：写入 Documents/QuizStudio/（受限时回退 Cache）并唤起系统分享弹窗
+ * - 浏览器 / PWA / Windows 桌面端：触发标准下载到系统「下载」文件夹
+ */
+export async function downloadBlob(blob: Blob, filename: string): Promise<string> {
+  const safeName = filename.replace(/[\\/:*?"<>|]/g, '_');
+  const cap = (window as unknown as { Capacitor?: { Plugins?: { Filesystem?: CapFilesystemPlugin; Share?: CapSharePlugin } } }).Capacitor;
+  const fs = cap?.Plugins?.Filesystem;
+  const share = cap?.Plugins?.Share;
+
+  if (fs) {
+    const base64 = await blobToBase64(blob);
+    let uri = '';
+    let savedToDocs = false;
+    try {
+      const res = await fs.writeFile({
+        path: `QuizStudio/${safeName}`,
+        data: base64,
+        directory: 'DOCUMENTS',
+        recursive: true,
+      });
+      uri = res.uri;
+      savedToDocs = true;
+    } catch {
+      const res = await fs.writeFile({
+        path: safeName,
+        data: base64,
+        directory: 'CACHE',
+        recursive: true,
+      });
+      uri = res.uri;
+    }
+
+    if (share && uri) {
+      try {
+        await share.share({ title: safeName, url: uri, dialogTitle: '保存或分享导出文件' });
+      } catch {
+        // 用户取消分享面板时忽略，文件已落盘
+      }
+    }
+    return savedToDocs ? `已保存到 Documents/QuizStudio/${safeName}` : '已生成文件，可通过分享面板保存';
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = safeName;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return '已导出到系统「下载」文件夹';
 }
