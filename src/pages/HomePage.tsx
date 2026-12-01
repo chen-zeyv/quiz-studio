@@ -18,8 +18,9 @@ import { db } from '../db/schema';
 import { createBank, deleteSession } from '../db/repo';
 import { startFilteredSession, startListSession } from '../db/sessionService';
 import { computeStudyOverview, isReviewDue } from '../core/stats';
+import { triggerFeedback } from '../core/feedback';
 import { useUI } from '../store/ui';
-import { Badge, Button, EmptyState, IconButton, cx, promptDialog, toast } from '../components/ui';
+import { Badge, Button, EmptyState, IconButton, confirmDialog, cx, promptDialog, toast } from '../components/ui';
 import { ProgressAnalyticsCard } from '../components/ProgressChart';
 import { parseQuestionText } from '../core/textParser';
 import { importParsed } from '../io/convert';
@@ -143,7 +144,18 @@ export function HomePage() {
             </div>
           </div>
 
-          <div className="rounded-xl bg-surface/90 px-3 py-2.5 ring-1 ring-line/60">
+          <button
+            type="button"
+            disabled={!overview?.dueCount}
+            onClick={() => {
+              triggerFeedback('tap');
+              startDueReview();
+            }}
+            className={cx(
+              'rounded-xl bg-surface/90 px-3 py-2.5 text-left ring-1 ring-line/60 transition-colors',
+              (overview?.dueCount ?? 0) > 0 && 'cursor-pointer hover:ring-primary/40 active:bg-surface2/60',
+            )}
+          >
             <div className="flex items-center gap-1 text-[11px] text-muted">
               <CalendarClock size={12} className="text-primary" /> 待复习
             </div>
@@ -153,7 +165,7 @@ export function HomePage() {
               </span>
               <span className="text-[11px] text-muted">题</span>
             </div>
-          </div>
+          </button>
         </div>
 
         <div className="mt-4 flex items-center gap-2.5">
@@ -205,7 +217,7 @@ export function HomePage() {
                   onClick={() => navigate({ name: 'session', sessionId: s.id })}
                   className="animate-stagger group flex cursor-pointer items-center gap-3 rounded-xl border border-line/90 bg-surface px-4 py-3 transition-colors duration-150 hover:border-primary/40 active:bg-surface2/60"
                 >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary transition-transform duration-200 group-hover:scale-105">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
                     <Play size={15} />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -226,8 +238,11 @@ export function HomePage() {
                     title="放弃此进度"
                     onClick={async (e) => {
                       e.stopPropagation();
+                      const ok = await confirmDialog('放弃进行中的进度？', `将移除「${s.title}」的草稿记录，已提交的练习记录仍会保留。`, { danger: true, okText: '放弃进度' });
+                      if (!ok) return;
                       await deleteSession(s.id);
-                      toast('已移除');
+                      triggerFeedback('tap');
+                      toast('已移除进度');
                     }}
                   >
                     <Trash2 size={14} />
@@ -247,7 +262,17 @@ export function HomePage() {
         </Button>
       </div>
 
-      {banks && banks.length === 0 ? (
+      {banks === undefined ? (
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="h-36 rounded-2xl border border-line/70 bg-surface p-5">
+              <div className="h-4 w-1/2 rounded bg-surface2" />
+              <div className="mt-3 h-3 w-2/3 rounded bg-surface2/80" />
+              <div className="mt-8 h-8 w-full rounded-theme bg-surface2/70" />
+            </div>
+          ))}
+        </div>
+      ) : banks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line bg-surface p-6">
           <EmptyState
             icon={<BookMarked size={36} className="text-muted/70" />}

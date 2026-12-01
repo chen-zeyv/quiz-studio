@@ -791,11 +791,36 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
               <div className="mb-2 flex justify-center lg:hidden">
                 <span className="h-1 w-9 rounded-full bg-line" />
               </div>
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold tabular-nums">答题卡（{doneCount}/{total}）</span>
-                <IconButton title="收起" className="h-6 w-6" onClick={() => setCardOpen(false)}>
-                  <X size={14} />
-                </IconButton>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="缩小字号"
+                    onClick={() => {
+                      triggerFeedback('tap');
+                      setPrefs({ fontSize: Math.max(13, prefs.fontSize - 1) });
+                    }}
+                    className="rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium text-muted hover:bg-surface2 hover:text-fg"
+                  >
+                    A-
+                  </button>
+                  <span className="w-7 text-center text-[11px] text-muted tabular-nums">{prefs.fontSize}</span>
+                  <button
+                    type="button"
+                    title="放大字号"
+                    onClick={() => {
+                      triggerFeedback('tap');
+                      setPrefs({ fontSize: Math.min(22, prefs.fontSize + 1) });
+                    }}
+                    className="rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium text-muted hover:bg-surface2 hover:text-fg"
+                  >
+                    A+
+                  </button>
+                  <IconButton title="收起" className="ml-1 h-6 w-6" onClick={() => setCardOpen(false)}>
+                    <X size={14} />
+                  </IconButton>
+                </div>
               </div>
             <div className="grid grid-cols-6 gap-2 lg:grid-cols-5 lg:gap-1.5">
               {s.questionIds.map((id, i) => {

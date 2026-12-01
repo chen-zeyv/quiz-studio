@@ -4,6 +4,7 @@ import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type QuestionType, type SessionKind } from '../db/types';
 import { descendantChapterIds } from '../db/repo';
 import { ORDER_LABEL, selectQuestions, type PracticeOrder, type PracticeFilter } from '../core/session';
+import { triggerFeedback } from '../core/feedback';
 import { startFilteredSession } from '../db/sessionService';
 import { useUI } from '../store/ui';
 import { flattenChapters } from './chapterUtils';
@@ -149,11 +150,51 @@ export function PracticeSetup({
             </Select>
           </Field>
           <Field label="题量（0 = 全部）">
-            <Input type="number" min={0} value={limit} onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))} />
+            <div className="space-y-1.5">
+              <Input type="number" min={0} value={limit} onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))} />
+              <div className="flex flex-wrap gap-1.5">
+                {([0, 10, 20, 50] as const).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => {
+                      triggerFeedback('tap');
+                      setLimit(n);
+                    }}
+                    className={cx(
+                      'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+                      limit === n ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-line text-muted hover:bg-surface2',
+                    )}
+                  >
+                    {n === 0 ? '全部' : `${n} 题`}
+                  </button>
+                ))}
+              </div>
+            </div>
           </Field>
           {kind === 'exam' && (
             <Field label="时长（分钟，0 = 不计时）">
-              <Input type="number" min={0} value={duration} onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))} />
+              <div className="space-y-1.5">
+                <Input type="number" min={0} value={duration} onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))} />
+                <div className="flex flex-wrap gap-1.5">
+                  {([0, 30, 60, 120] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        triggerFeedback('tap');
+                        setDuration(m);
+                      }}
+                      className={cx(
+                        'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+                        duration === m ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-line text-muted hover:bg-surface2',
+                      )}
+                    >
+                      {m === 0 ? '不计时' : `${m} 分钟`}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </Field>
           )}
         </div>

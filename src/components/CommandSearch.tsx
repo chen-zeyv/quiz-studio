@@ -3,6 +3,7 @@ import { BookOpen, CornerDownLeft, Library, Play, Search, X } from 'lucide-react
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type Bank, type Question } from '../db/types';
 import { startListSession } from '../db/sessionService';
+import { triggerFeedback } from '../core/feedback';
 import { useUI } from '../store/ui';
 import { Badge, Button, IconButton, Kbd, cx } from './ui';
 
@@ -17,16 +18,36 @@ function stripMd(md: string, max = 90): string {
   return s.length > max ? s.slice(0, max) + '…' : s;
 }
 
+function HighlightText({ text, kw }: { text: string; kw: string }) {
+  if (!kw) return <>{text}</>;
+  const idx = text.toLowerCase().indexOf(kw.toLowerCase());
+  if (idx < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded bg-primary-soft px-0.5 text-primary font-medium">{text.slice(idx, idx + kw.length)}</mark>
+      {text.slice(idx + kw.length)}
+    </>
+  );
+}
+
 export function CommandSearch({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { navigate, prefs } = useUI();
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [data, setData] = useState<SearchData | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQuery(query), 100);
+    return () => window.clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
     if (!open) return;
     setQuery('');
+    setDebouncedQuery('');
     setActiveIdx(0);
     setTimeout(() => inputRef.current?.focus(), 20);
     (async () => {
@@ -47,24 +68,25 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
 
+  const kw = debouncedQuery.trim();
   const results = useMemo(() => {
     if (!data) return { banks: [] as Bank[], questions: [] as Question[] };
-    const kw = query.trim().toLowerCase();
-    if (!kw) {
+    const lower = kw.toLowerCase();
+    if (!lower) {
       return { banks: data.banks.slice(0, 6), questions: [] as Question[] };
     }
-    const banks = data.banks.filter((b) => b.name.toLowerCase().includes(kw) || b.description.toLowerCase().includes(kw)).slice(0, 5);
+    const banks = data.banks.filter((b) => b.name.toLowerCase().includes(lower) || b.description.toLowerCase().includes(lower)).slice(0, 5);
     const questions: Question[] = [];
     for (const q of data.questions) {
       if (q.type === 'material') continue;
       const hay = [q.stem, q.analysis, ...q.options.map((o) => o.text), ...q.tags].join(' ').toLowerCase();
-      if (hay.includes(kw)) {
+      if (hay.includes(lower)) {
         questions.push(q);
         if (questions.length >= 25) break;
       }
     }
     return { banks, questions };
-  }, [data, query]);
+  }, [data, kw]);
 
   const flatItems = useMemo(() => {
     return [
@@ -75,11 +97,12 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
 
   useEffect(() => {
     setActiveIdx(0);
-  }, [query]);
+  }, [kw]);
 
   if (!open) return null;
 
   const triggerItem = async (item: (typeof flatItems)[number]) => {
+    triggerFeedback('tap');
     if (item.kind === 'bank') {
       navigate({ name: 'bank', bankId: item.bank.id });
       onClose();
@@ -94,21 +117,22 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
 
   const practiceMatched = async () => {
     if (!results.questions.length) return;
+    triggerFeedback('tap');
     const bankId = results.questions[0].bankId;
     const ids = results.questions.filter((q) => q.bankId === bankId).map((q) => q.id);
     const bankName = data?.bankMap.get(bankId)?.name ?? '题库';
-    const s = await startListSession(bankId, ids, `${bankName} · 搜索「${query.trim()}」`, prefs.shuffleOptions, 'practice');
+    const s = await startListSession(bankId, ids, `${bankName} · 搜索「${kw}」`, prefs.shuffleOptions, 'practice');
     if (s) navigate({ name: 'session', sessionId: s.id });
     onClose();
   };
 
   return (
     <div
-      className="no-print fixed inset-0 z-[70] flex items-end justify-center bg-black/45 backdrop-blur-[1.5px] sm:items-center sm:p-6"
+      className="no-print fixed inset-0 z-[70] flex items-start justify-center bg-black/45 px-3 pt-[6dvh] backdrop-blur-[1.5px] sm:items-center sm:p-6"
       onMouseDown={onClose}
     >
       <div
-        className="animate-sheet-up sm:animate-modal-in pb-safe flex max-h-[82dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border-t border-line bg-surface shadow-xl sm:max-h-[76dvh] sm:rounded-2xl sm:border"
+        className="animate-modal-in flex max-h-[72dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-xl sm:max-h-[76dvh]"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -131,27 +155,32 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
                 triggerItem(flatItems[activeIdx]);
               }
             }}
-            placeholder="跨全库搜索题目、选项、考点、口诀或题库名…"
-            className="flex-1 bg-transparent text-sm text-fg placeholder:text-muted focus:outline-none"
+            placeholder="搜题干、选项、考点、口诀或题库名…"
+            className="flex-1 bg-transparent text-[15px] text-fg placeholder:text-muted focus:outline-none sm:text-sm"
           />
           {query && (
             <IconButton title="清空" className="h-7 w-7" onClick={() => setQuery('')}>
               <X size={14} />
             </IconButton>
           )}
-          <Kbd>Esc</Kbd>
+          <span className="hidden sm:inline-flex">
+            <Kbd>Esc</Kbd>
+          </span>
+          <button type="button" onClick={onClose} className="text-xs font-medium text-muted sm:hidden">
+            取消
+          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-2">
           {flatItems.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted">
-              {query.trim() ? `没有找到包含「${query.trim()}」的题库或题目` : '暂无题库'}
+              {kw ? `没有找到包含「${kw}」的题库或题目` : '暂无题库'}
             </div>
           ) : (
             <div className="space-y-0.5">
               {results.banks.length > 0 && (
                 <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                  {query.trim() ? '匹配题库' : '快捷进入题库'}
+                  {kw ? '匹配题库' : '快捷进入题库'}
                 </div>
               )}
               {flatItems.map((item, idx) => {
@@ -164,13 +193,15 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
                       onMouseEnter={() => setActiveIdx(idx)}
                       onClick={() => triggerItem(item)}
                       className={cx(
-                        'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition',
+                        'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors',
                         active ? 'bg-primary-soft text-primary' : 'hover:bg-bg',
                       )}
                     >
                       <Library size={16} className="shrink-0" />
-                      <span className="min-w-0 flex-1 truncate font-medium">{item.bank.name}</span>
-                      <CornerDownLeft size={14} className={cx('shrink-0 opacity-0 transition', active && 'opacity-70')} />
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        <HighlightText text={item.bank.name} kw={kw} />
+                      </span>
+                      <CornerDownLeft size={14} className={cx('hidden shrink-0 opacity-0 transition sm:block', active && 'opacity-70')} />
                     </button>
                   );
                 }
@@ -183,13 +214,15 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
                     onMouseEnter={() => setActiveIdx(idx)}
                     onClick={() => triggerItem(item)}
                     className={cx(
-                      'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition',
+                      'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors',
                       active ? 'bg-primary-soft/80' : 'hover:bg-bg',
                     )}
                   >
                     <BookOpen size={15} className="mt-0.5 shrink-0 text-primary" />
                     <div className="min-w-0 flex-1">
-                      <div className="line-clamp-1 text-sm text-fg">{stripMd(q.stem, 110)}</div>
+                      <div className="line-clamp-2 text-sm text-fg">
+                        <HighlightText text={stripMd(q.stem, 110)} kw={kw} />
+                      </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
                         <Badge>{QUESTION_TYPE_LABEL[q.type]}</Badge>
                         {bankName && <span>{bankName}</span>}
@@ -206,7 +239,8 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
         </div>
 
         {results.questions.length > 0 && (
-          <div className="flex items-center justify-end border-t border-line bg-bg/60 px-4 py-2.5">
+          <div className="flex items-center justify-between border-t border-line bg-bg/60 px-4 py-2.5">
+            <span className="text-xs text-muted tabular-nums">匹配 {results.questions.length} 题</span>
             <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={practiceMatched}>
               刷匹配题目（{results.questions.filter((q) => q.bankId === results.questions[0].bankId).length}）
             </Button>

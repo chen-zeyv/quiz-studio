@@ -379,12 +379,21 @@ export async function putMedia(file: Blob): Promise<string> {
   return hash;
 }
 
+const MAX_MEDIA_URLS = 150;
 const mediaUrlCache = new Map<string, string>();
 export async function mediaUrl(hash: string): Promise<string | null> {
   const cached = mediaUrlCache.get(hash);
   if (cached) return cached;
   const m = await db.media.get(hash);
   if (!m) return null;
+  if (mediaUrlCache.size >= MAX_MEDIA_URLS) {
+    const oldest = mediaUrlCache.keys().next().value;
+    if (oldest) {
+      const oldUrl = mediaUrlCache.get(oldest);
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      mediaUrlCache.delete(oldest);
+    }
+  }
   const url = URL.createObjectURL(m.blob);
   mediaUrlCache.set(hash, url);
   return url;
