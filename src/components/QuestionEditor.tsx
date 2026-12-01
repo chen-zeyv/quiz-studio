@@ -8,6 +8,7 @@ import { uid } from '../core/id';
 import { appendAnalysisTemplate, hasAnalysisTemplate } from '../core/analysis';
 import { letterOf, shouldLockOrder } from '../core/shuffle';
 import { countBlanks } from '../core/textParser';
+import { triggerFeedback } from '../core/feedback';
 import { MarkdownField } from './MarkdownField';
 import { flattenChapters } from './chapterUtils';
 import { Button, Field, IconButton, Input, Modal, Select, Textarea, Toggle, cx, toast } from './ui';
@@ -96,6 +97,7 @@ export function QuestionEditor({
   };
 
   const toggleAnswer = (optId: string) => {
+    triggerFeedback('tap');
     if (q.type === 'single') update({ answer: [optId] });
     else update({ answer: q.answer.includes(optId) ? q.answer.filter((a) => a !== optId) : [...q.answer, optId] });
   };
@@ -226,14 +228,15 @@ export function QuestionEditor({
                     className="min-h-9 flex-1 resize-y"
                     onChange={(e) => update({ options: q.options.map((x) => (x.id === o.id ? { ...x, text: e.target.value } : x)) })}
                   />
-                  <IconButton title="上移" onClick={() => moveOption(i, -1)} disabled={i === 0}>
+                  <IconButton title="上移" className="hidden sm:inline-flex" onClick={() => moveOption(i, -1)} disabled={i === 0}>
                     <ArrowUp size={15} />
                   </IconButton>
-                  <IconButton title="下移" onClick={() => moveOption(i, 1)} disabled={i === q.options.length - 1}>
+                  <IconButton title="下移" className="hidden sm:inline-flex" onClick={() => moveOption(i, 1)} disabled={i === q.options.length - 1}>
                     <ArrowDown size={15} />
                   </IconButton>
                   <IconButton
                     title="删除选项"
+                    className="mt-0.5 shrink-0"
                     onClick={() => update({ options: q.options.filter((x) => x.id !== o.id), answer: q.answer.filter((a) => a !== o.id) })}
                     disabled={q.options.length <= 2}
                   >

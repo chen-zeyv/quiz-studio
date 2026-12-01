@@ -25,22 +25,22 @@
 /* ───────────── 主题 1：现代克制高级灰（默认 · 低饱和耐看） ───────────── */
 :root,
 [data-theme='modern'] {
-  --bg: #f4f5f7;
+  --bg: #f3f5f9;
   --surface: #ffffff;
-  --surface-2: #eef0f4;
-  --fg: #14171f;
-  --muted: #6b7280;
-  --line: #e6e8ef;
+  --surface-2: #edf0f6;
+  --fg: #111827;
+  --muted: #64748b;
+  --line: #e2e7f0;
   --primary: #3b5bdb;
   --primary-fg: #ffffff;
   --primary-soft: #eef2ff;
-  --ok: #12915c;
-  --ok-soft: #ebfbee;
-  --bad: #d64545;
-  --bad-soft: #fff5f5;
-  --warn: #c77c19;
-  --warn-soft: #fff9db;
-  --hero-surface: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);
+  --ok: #0f9d58;
+  --ok-soft: #ecfdf3;
+  --bad: #dc3545;
+  --bad-soft: #fef2f2;
+  --warn: #d97706;
+  --warn-soft: #fffbeb;
+  --hero-surface: linear-gradient(180deg, #ffffff 0%, #f5f8ff 100%);
   --reading-font: -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
   --radius: 14px;
 }
@@ -448,24 +448,34 @@ body {
 .rich img {
   max-width: 100%;
   max-height: 420px;
-  border-radius: 8px;
-  margin: 0.4em 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  margin: 0.5em 0;
+  cursor: zoom-in;
 }
 .rich table {
   display: block;
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
-  margin: 0.5em 0;
+  margin: 0.6em 0;
+  font-size: 0.92em;
+}
+.rich th {
+  background: var(--surface-2);
+  font-weight: 600;
 }
 .rich th,
 .rich td {
   border: 1px solid var(--line);
-  padding: 0.3em 0.7em;
+  padding: 0.38em 0.75em;
 }
 .rich blockquote {
-  border-left: 3px solid var(--line);
-  padding-left: 0.8em;
+  border-left: 3px solid var(--primary);
+  background: var(--surface-2);
+  border-radius: 0 8px 8px 0;
+  padding: 0.45em 0.85em;
+  margin: 0.55em 0;
   color: var(--muted);
 }
 .rich code:not(pre code) {

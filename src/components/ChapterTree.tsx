@@ -82,11 +82,13 @@ export function ChapterTree({
             </IconButton>
           )}
           {menu === id && node && (
-            <div
-              className="absolute right-0 top-8 z-20 w-36 rounded-theme border border-line bg-surface py-1 text-sm font-normal text-fg shadow-lg"
-              onMouseLeave={() => setMenu(null)}
-              onClick={(e) => e.stopPropagation()}
-            >
+            <>
+              <div className="fixed inset-0 z-10" onClick={(e) => { e.stopPropagation(); setMenu(null); }} />
+              <div
+                className="absolute right-0 top-8 z-20 w-36 rounded-xl border border-line bg-surface py-1 text-sm font-normal text-fg shadow-lg"
+                onMouseLeave={() => setMenu(null)}
+                onClick={(e) => e.stopPropagation()}
+              >
               {[
                 { icon: FolderPlus, label: '新建子章节', run: () => add(id) },
                 {
@@ -122,7 +124,8 @@ export function ChapterTree({
                   <a.icon size={14} /> {a.label}
                 </button>
               ))}
-            </div>
+              </div>
+            </>
           )}
         </div>
         {node && !isCollapsed && node.children.map((c) => row(c.name, c.id, counts.get(c.id) ?? 0, depth + 1, c))}

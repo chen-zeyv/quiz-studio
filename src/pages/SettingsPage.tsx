@@ -112,24 +112,39 @@ export function SettingsPage() {
         </div>
 
         <div className="grid grid-cols-3 gap-2.5">
-          {THEMES.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setPrefs({ theme: t.id })}
-              className={cx(
-                'flex flex-col items-center rounded-xl border px-2.5 py-3 text-center transition-colors sm:items-start sm:p-3.5 sm:text-left',
-                prefs.theme === t.id ? 'border-primary bg-primary-soft/70 ring-1 ring-primary' : 'border-line bg-bg/40 hover:bg-surface2',
-              )}
-            >
-              <div className="mb-2 flex items-center gap-1">
-                {t.swatch.map((c, i) => (
-                  <span key={i} className="h-3.5 w-3.5 rounded-full border border-black/10 sm:h-4 sm:w-4" style={{ background: c }} />
-                ))}
-              </div>
-              <div className="text-xs font-semibold sm:text-sm">{t.name}</div>
-            </button>
-          ))}
+          {THEMES.map((t) => {
+            const selected = prefs.theme === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  triggerFeedback('tap');
+                  setPrefs({ theme: t.id });
+                }}
+                className={cx(
+                  'flex flex-col rounded-xl border p-2.5 text-left transition-colors sm:p-3',
+                  selected ? 'border-primary bg-primary-soft/60 ring-1 ring-primary' : 'border-line bg-bg/40 hover:bg-surface2',
+                )}
+              >
+                {/* 迷你界面缩略预览 */}
+                <div className="mb-2.5 w-full overflow-hidden rounded-lg border border-black/10 p-2" style={{ background: t.swatch[0] }}>
+                  <div className="mb-1.5 flex items-center gap-1">
+                    <span className="h-1.5 w-6 rounded-full" style={{ background: t.swatch[2] }} />
+                    <span className="h-1.5 w-3 rounded-full bg-black/15" />
+                  </div>
+                  <div className="rounded-md border border-black/8 p-1.5" style={{ background: t.swatch[1] }}>
+                    <div className="h-1.5 w-3/4 rounded-full bg-black/15" />
+                    <div className="mt-1 h-1.5 w-1/2 rounded-full opacity-80" style={{ background: t.swatch[2] }} />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-semibold sm:text-sm">{t.name}</span>
+                  {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -125,20 +125,28 @@ export function HomePage() {
         </div>
 
         <div className="grid grid-cols-3 gap-2.5 sm:max-w-lg">
-          <div className="rounded-xl bg-surface/90 px-3 py-2.5 ring-1 ring-line/60">
-            <div className="text-[11px] text-muted">今日刷题</div>
-            <div className="mt-1 flex items-baseline gap-1 tabular-nums">
+          <div className="rounded-xl bg-surface/95 px-3 py-3 ring-1 ring-line/65">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded-md bg-ok-soft text-ok">
+                <Sparkles size={10} />
+              </span>
+              今日刷题
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-1 tabular-nums">
               <span className="text-xl font-bold text-fg">{overview?.todayCount ?? 0}</span>
               <span className="text-[11px] text-muted">题</span>
             </div>
             {todayAcc !== null && <div className="mt-0.5 text-[11px] font-medium text-ok">{todayAcc}% 正确</div>}
           </div>
 
-          <div className="rounded-xl bg-surface/90 px-3 py-2.5 ring-1 ring-line/60">
-            <div className="flex items-center gap-1 text-[11px] text-muted">
-              <Flame size={12} className="text-warn" /> 连续学习
+          <div className="rounded-xl bg-surface/95 px-3 py-3 ring-1 ring-line/65">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded-md bg-warn-soft text-warn">
+                <Flame size={10} />
+              </span>
+              连续学习
             </div>
-            <div className="mt-1 flex items-baseline gap-1 tabular-nums">
+            <div className="mt-1.5 flex items-baseline gap-1 tabular-nums">
               <span className="text-xl font-bold text-fg">{overview?.streakDays ?? 0}</span>
               <span className="text-[11px] text-muted">天</span>
             </div>
@@ -152,14 +160,17 @@ export function HomePage() {
               startDueReview();
             }}
             className={cx(
-              'rounded-xl bg-surface/90 px-3 py-2.5 text-left ring-1 ring-line/60 transition-colors',
+              'rounded-xl bg-surface/95 px-3 py-3 text-left ring-1 ring-line/65 transition-colors',
               (overview?.dueCount ?? 0) > 0 && 'cursor-pointer hover:ring-primary/40 active:bg-surface2/60',
             )}
           >
-            <div className="flex items-center gap-1 text-[11px] text-muted">
-              <CalendarClock size={12} className="text-primary" /> 待复习
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+              <span className="inline-flex h-4 w-4 items-center justify-center rounded-md bg-primary-soft text-primary">
+                <CalendarClock size={10} />
+              </span>
+              待复习
             </div>
-            <div className="mt-1 flex items-baseline gap-1 tabular-nums">
+            <div className="mt-1.5 flex items-baseline gap-1 tabular-nums">
               <span className={cx('text-xl font-bold', (overview?.dueCount ?? 0) > 0 ? 'text-primary' : 'text-fg')}>
                 {overview?.dueCount ?? 0}
               </span>

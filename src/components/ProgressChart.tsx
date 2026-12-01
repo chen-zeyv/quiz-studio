@@ -101,10 +101,11 @@ function SvgTrendLine({
             {active && <line x1={c.x} y1={padT} x2={c.x} y2={padT + plotH} stroke={strokeColor} strokeOpacity="0.3" strokeDasharray="2 2" />}
             {/* 增大移动端触控点击热区 */}
             <circle cx={c.x} cy={c.y} r="14" fill="transparent" />
+            {active && <circle cx={c.x} cy={c.y} r="9" fill={strokeColor} fillOpacity="0.16" />}
             <circle
               cx={c.x}
               cy={c.y}
-              r={active ? 5 : 3.5}
+              r={active ? 4.8 : 3.4}
               fill={active ? strokeColor : 'var(--surface)'}
               stroke={strokeColor}
               strokeWidth="2.2"
@@ -194,6 +195,22 @@ export function ProgressAnalyticsCard({ attempts, sessions }: { attempts: Attemp
         <div className="py-8 text-center text-xs text-muted">该时间段暂无作答数据</div>
       ) : (
         <>
+          <div className="mb-3 grid grid-cols-3 gap-2 text-center tabular-nums">
+            <div className="rounded-xl bg-bg/75 py-2">
+              <div className="text-sm font-bold text-fg">{points[points.length - 1]?.value ?? 0}%</div>
+              <div className="text-[11px] text-muted">最近</div>
+            </div>
+            <div className="rounded-xl bg-bg/75 py-2">
+              <div className="text-sm font-bold text-ok">{Math.max(...points.map((p) => p.value))}%</div>
+              <div className="text-[11px] text-muted">区间最高</div>
+            </div>
+            <div className="rounded-xl bg-bg/75 py-2">
+              <div className="text-sm font-bold text-primary">
+                {view === 'exam' ? `${trend.exams.length} 场` : `${trend.daily.reduce((s, d) => s + d.count, 0)} 题`}
+              </div>
+              <div className="text-[11px] text-muted">{view === 'exam' ? '累计模考' : '区间刷题'}</div>
+            </div>
+          </div>
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-bg/80 px-3 py-1.5 text-xs text-muted tabular-nums">
             <span className="truncate font-medium text-fg">{activePoint?.detail}</span>
             {activePoint?.sub && <span className="shrink-0">{activePoint.sub}</span>}

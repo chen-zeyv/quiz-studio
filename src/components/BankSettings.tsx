@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_GRADING, type Bank, type GradingRules, type MultipleRule } from '../db/types';
 import { updateBank } from '../db/repo';
+import { triggerFeedback } from '../core/feedback';
 import { Button, Field, Input, Modal, Select, Textarea, Toggle, toast } from './ui';
 
 export function GradingRulesForm({ value, onChange }: { value: GradingRules; onChange: (g: GradingRules) => void }) {
   const set = (p: Partial<GradingRules>) => onChange({ ...value, ...p });
   return (
-    <div className="space-y-3">
-      <div className="grid gap-4 sm:grid-cols-2">
+    <div className="space-y-4">
+      <div className="grid gap-3.5 sm:grid-cols-2">
         <Field label="多选题少选（无错选）时">
           <Select value={value.multiple} onChange={(e) => set({ multiple: e.target.value as MultipleRule })}>
             <option value="strict">不得分（严格全对）</option>
@@ -24,9 +25,11 @@ export function GradingRulesForm({ value, onChange }: { value: GradingRules; onC
           <Input type="number" min={1} max={20} value={value.wrongRemoveStreak} onChange={(e) => set({ wrongRemoveStreak: Math.max(1, Number(e.target.value) || 1) })} />
         </Field>
       </div>
-      <Toggle checked={value.fillIgnoreCase} onChange={(v) => set({ fillIgnoreCase: v })} label="填空题忽略大小写" />
-      <Toggle checked={value.fillIgnorePunct} onChange={(v) => set({ fillIgnorePunct: v })} label="填空题忽略空格与标点" />
-      <Toggle checked={value.fillOrderless} onChange={(v) => set({ fillOrderless: v })} label="多空填空题答案可互换顺序" />
+      <div className="divide-y divide-line/60 rounded-xl border border-line/70 bg-bg/50 px-3.5 py-1">
+        <Toggle checked={value.fillIgnoreCase} onChange={(v) => set({ fillIgnoreCase: v })} label="填空题忽略大小写" />
+        <Toggle checked={value.fillIgnorePunct} onChange={(v) => set({ fillIgnorePunct: v })} label="填空题忽略空格与标点" />
+        <Toggle checked={value.fillOrderless} onChange={(v) => set({ fillOrderless: v })} label="多空填空题答案可互换顺序" />
+      </div>
     </div>
   );
 }
@@ -44,8 +47,12 @@ export function BankSettings({ open, onClose, bank }: { open: boolean; onClose: 
   }, [open, bank]);
 
   const save = async () => {
-    if (!name.trim()) return toast('请输入题库名称', 'bad');
+    if (!name.trim()) {
+      triggerFeedback('bad');
+      return toast('请输入题库名称', 'bad');
+    }
     await updateBank(bank.id, { name: name.trim(), description: desc, grading });
+    triggerFeedback('ok');
     toast('已保存', 'ok');
     onClose();
   };
