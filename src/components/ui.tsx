@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { create } from 'zustand';
-import { X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
@@ -28,8 +28,8 @@ export function Button({
     <button
       type="button"
       className={cx(
-        'inline-flex items-center justify-center rounded-theme font-medium transition-colors duration-150 select-none whitespace-nowrap',
-        'active:opacity-80 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-primary',
+        'inline-flex items-center justify-center rounded-theme font-medium transition-all duration-150 select-none whitespace-nowrap',
+        'active:brightness-95 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-primary',
         v[variant],
         s,
         className,
@@ -248,8 +248,11 @@ const useToastStore = create<{ items: ToastItem[]; push: (t: Omit<ToastItem, 'id
   items: [],
   push: (t) => {
     const id = Date.now() + Math.random();
-    set((s) => ({ items: [...s.items, { ...t, id }] }));
-    setTimeout(() => set((s) => ({ items: s.items.filter((i) => i.id !== id) })), 3200);
+    set((s) => {
+      const deduped = s.items.filter((i) => i.text !== t.text);
+      return { items: [...deduped.slice(-1), { ...t, id }] };
+    });
+    setTimeout(() => set((s) => ({ items: s.items.filter((i) => i.id !== id) })), 2800);
   },
   remove: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id) })),
 }));
@@ -258,20 +261,24 @@ export const toast = (text: string, tone: ToastItem['tone'] = 'default') => useT
 
 export function Toaster() {
   const items = useToastStore((s) => s.items);
+  const remove = useToastStore((s) => s.remove);
   return (
     <div className="no-print pointer-events-none fixed inset-x-5 bottom-20 z-[60] flex flex-col items-center gap-2 md:inset-x-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2">
       {items.map((t) => (
-        <div
+        <button
           key={t.id}
+          type="button"
+          onClick={() => remove(t.id)}
           className={cx(
-            'animate-toast-in pointer-events-auto max-w-full rounded-theme px-4 py-2 text-center text-sm font-medium shadow-md',
+            'animate-toast-in pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full px-4 py-2 text-left text-sm font-medium shadow-lg',
             t.tone === 'ok' && 'bg-ok text-white',
             t.tone === 'bad' && 'bg-bad text-white',
             t.tone === 'default' && 'bg-fg text-bg',
           )}
         >
-          {t.text}
-        </div>
+          {t.tone === 'ok' ? <CheckCircle2 size={16} className="shrink-0" /> : t.tone === 'bad' ? <AlertCircle size={16} className="shrink-0" /> : <Info size={15} className="shrink-0 opacity-80" />}
+          <span className="truncate">{t.text}</span>
+        </button>
       ))}
     </div>
   );

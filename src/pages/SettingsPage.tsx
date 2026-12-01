@@ -4,6 +4,7 @@ import { Database, Monitor, Moon, Palette, ShieldCheck, SlidersHorizontal, Spark
 import { db } from '../db/schema';
 import { cleanupOrphanMedia, clearAllData } from '../db/repo';
 import { ORDER_LABEL, type PracticeOrder } from '../core/session';
+import { triggerFeedback } from '../core/feedback';
 import { useUI, type ColorMode, type ThemeName } from '../store/ui';
 import { ShortcutHelp } from './SessionPage';
 import { isOfflineReady } from '../pwa';
@@ -195,6 +196,22 @@ export function SettingsPage() {
         <div className="divide-y divide-line/60">
           <Toggle checked={prefs.shuffleOptions} onChange={(v) => setPrefs({ shuffleOptions: v })} label="默认选项乱序" />
           <Toggle checked={prefs.autoNext} onChange={(v) => setPrefs({ autoNext: v })} label="练习答对后自动下一题" />
+          <Toggle
+            checked={prefs.haptics !== false}
+            onChange={(v) => {
+              setPrefs({ haptics: v });
+              if (v) triggerFeedback('tap', { forceHaptic: true, forceSound: false });
+            }}
+            label="触感震动反馈"
+          />
+          <Toggle
+            checked={prefs.soundEffects !== false}
+            onChange={(v) => {
+              setPrefs({ soundEffects: v });
+              if (v) triggerFeedback('ok', { forceHaptic: false, forceSound: true });
+            }}
+            label="答题轻音效反馈"
+          />
           <Toggle checked={!!prefs.reduceMotion} onChange={(v) => setPrefs({ reduceMotion: v })} label="减弱动画（极速模式）" />
         </div>
       </Card>

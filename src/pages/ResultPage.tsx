@@ -75,6 +75,13 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
   const { result, per } = computed;
   const isExam = s.kind === 'exam';
   const pct = result.fullScore ? Math.round((result.score / result.fullScore) * 100) : 0;
+  const accuracyPct = result.correctCount + result.wrongCount ? Math.round((result.correctCount / (result.correctCount + result.wrongCount)) * 100) : 0;
+  const evalPct = isExam ? pct : accuracyPct;
+  const tier: { label: string; tone: 'ok' | 'primary' | 'warn' | 'bad' } =
+    evalPct >= 90 ? { label: '优秀', tone: 'ok' } : evalPct >= 80 ? { label: '良好', tone: 'primary' } : evalPct >= 60 ? { label: '达标', tone: 'warn' } : { label: '继续加油', tone: 'bad' };
+  const curRoundIdx = rounds ? rounds.findIndex((r) => r.session.id === s.id) : -1;
+  const prevRoundScore = curRoundIdx > 0 ? rounds![curRoundIdx - 1]?.session.result?.score : undefined;
+  const roundDelta = prevRoundScore !== undefined ? +(result.score - prevRoundScore).toFixed(1) : null;
   const totalTime = isExam ? s.elapsedSec : Object.values(s.timeSpent).reduce((a, b) => a + b, 0) / 1000;
   const wrongIds = s.questionIds.filter((id) => per[id] && per[id]!.correct === false);
 
@@ -171,12 +178,18 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
               <Trophy size={20} />
             </div>
           </div>
-          <div>
-            <div className="text-2xl font-bold tabular-nums sm:text-3xl">
-              {isExam ? +displayScore.toFixed(1) : Math.round(displayScore)}
-              <span className="text-sm font-normal text-muted sm:text-base"> / {isExam ? result.fullScore : s.questionIds.length}</span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="text-2xl font-bold tabular-nums sm:text-3xl">
+                {isExam ? +displayScore.toFixed(1) : Math.round(displayScore)}
+                <span className="text-sm font-normal text-muted sm:text-base"> / {isExam ? result.fullScore : s.questionIds.length}</span>
+              </div>
+              <Badge tone={tier.tone}>{tier.label}</Badge>
+              {roundDelta !== null && roundDelta !== 0 && (
+                <Badge tone={roundDelta > 0 ? 'ok' : 'bad'}>较上轮 {roundDelta > 0 ? `+${roundDelta}` : roundDelta}</Badge>
+              )}
             </div>
-            <div className="text-xs text-muted sm:text-sm">{isExam ? `得分率 ${pct}%` : `正确率 ${result.correctCount + result.wrongCount ? Math.round((result.correctCount / (result.correctCount + result.wrongCount)) * 100) : 0}%`} · 用时 {formatDuration(totalTime)}</div>
+            <div className="mt-0.5 text-xs text-muted sm:text-sm">{isExam ? `得分率 ${pct}%` : `正确率 ${accuracyPct}%`} · 用时 {formatDuration(totalTime)}</div>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-2.5 sm:col-span-3">

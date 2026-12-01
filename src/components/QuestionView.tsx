@@ -4,6 +4,7 @@ import { QUESTION_TYPE_LABEL, type Option, type Question, type SelfGrade } from 
 import { letterOf } from '../core/shuffle';
 import { blankAlternatives } from '../core/grading';
 import { parseAnalysisSections, SECTION_ORDER, type AnalysisSection } from '../core/analysis';
+import { triggerFeedback } from '../core/feedback';
 import { RichText } from './RichText';
 import { Badge, Textarea, cx } from './ui';
 
@@ -137,6 +138,7 @@ export function QuestionView({
 
   const pick = (id: string) => {
     if (locked || !onChange) return;
+    triggerFeedback('tap');
     if (q.type === 'multiple') onChange(response.includes(id) ? response.filter((r) => r !== id) : [...response, id]);
     else onChange([id]);
   };
@@ -201,11 +203,11 @@ export function QuestionView({
               >
                 <span
                   className={cx(
-                    'flex h-7 w-7 shrink-0 items-center justify-center border text-[0.82em] font-semibold transition-all duration-150',
+                    'flex h-7 w-7 shrink-0 items-center justify-center border text-[0.82em] font-semibold transition-colors duration-150',
                     q.type === 'multiple' ? 'rounded-lg' : 'rounded-full',
-                    selected && !reveal && 'scale-105 border-primary bg-primary text-primary-fg',
-                    reveal && isAnswer && 'animate-pop border-ok bg-ok text-white',
-                    reveal && selected && !isAnswer && 'animate-pop border-bad bg-bad text-white',
+                    selected && !reveal && 'border-primary bg-primary text-primary-fg',
+                    reveal && isAnswer && 'border-ok bg-ok text-white',
+                    reveal && selected && !isAnswer && 'border-bad bg-bad text-white',
                     !selected && !(reveal && isAnswer) && 'border-line bg-bg/70 text-muted',
                   )}
                 >
@@ -214,6 +216,14 @@ export function QuestionView({
                 <div className="option-text min-w-0 flex-1">
                   <RichText text={o.text} inline />
                 </div>
+                {reveal && isAnswer && (
+                  <span className="shrink-0 rounded-full bg-ok/15 px-2 py-0.5 text-[11px] font-semibold text-ok">
+                    {selected ? '选对了' : '正确答案'}
+                  </span>
+                )}
+                {reveal && selected && !isAnswer && (
+                  <span className="shrink-0 rounded-full bg-bad/15 px-2 py-0.5 text-[11px] font-semibold text-bad">你的选择</span>
+                )}
                 {!reveal && onToggleEliminate && (
                   <button
                     type="button"
@@ -221,6 +231,7 @@ export function QuestionView({
                     aria-label={elim ? '恢复此选项' : '排除此选项'}
                     onClick={(e) => {
                       e.stopPropagation();
+                      triggerFeedback('tap');
                       onToggleEliminate(o.id);
                     }}
                     className={cx(
@@ -272,25 +283,48 @@ export function QuestionView({
       )}
 
       {q.type === 'fill' && (
-        <div className="space-y-2">
-          {q.answer.map((ans, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2">
-              <span className="w-14 shrink-0 text-[0.85em] text-muted">第 {i + 1} 空</span>
-              <input
-                value={response[i] ?? ''}
-                disabled={locked}
-                data-fill-index={i}
-                onChange={(e) => {
-                  const next = q.answer.map((_, j) => response[j] ?? '');
-                  next[i] = e.target.value;
-                  onChange?.(next);
-                }}
-                className="h-10 min-w-0 flex-1 rounded-theme border border-line bg-surface px-3 text-[0.95em] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-80"
-                placeholder="输入答案"
-              />
-              {reveal && <span className="text-[0.85em] text-ok">答案：{blankAlternatives(ans).join(' / ')}</span>}
-            </div>
-          ))}
+        <div className="space-y-2.5">
+          {q.answer.map((ans, i) => {
+            const alts = blankAlternatives(ans);
+            const userVal = (response[i] ?? '').trim().toLowerCase();
+            const blankOk = reveal && userVal !== '' && alts.some((a) => a.trim().toLowerCase() === userVal);
+            return (
+              <div key={i} className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-14 shrink-0 text-[0.85em] text-muted">第 {i + 1} 空</span>
+                  <div className="relative min-w-0 flex-1">
+                    <input
+                      value={response[i] ?? ''}
+                      disabled={locked}
+                      data-fill-index={i}
+                      onChange={(e) => {
+                        const next = q.answer.map((_, j) => response[j] ?? '');
+                        next[i] = e.target.value;
+                        onChange?.(next);
+                      }}
+                      className={cx(
+                        'h-10.5 w-full rounded-theme border px-3 pr-8 text-[0.95em] transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 sm:h-10',
+                        reveal
+                          ? blankOk
+                            ? 'border-ok/80 bg-ok-soft/60 text-ok font-medium'
+                            : 'border-bad/80 bg-bad-soft/60 text-bad'
+                          : 'border-line bg-surface',
+                      )}
+                      placeholder="输入答案"
+                    />
+                    {reveal && (
+                      <span className={cx('pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2', blankOk ? 'text-ok' : 'text-bad')}>
+                        {blankOk ? <Check size={15} /> : <X size={15} />}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {reveal && !blankOk && (
+                  <div className="pl-16 text-[0.84em] text-ok">参考答案：{alts.join(' / ')}</div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 

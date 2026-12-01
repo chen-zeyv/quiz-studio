@@ -364,6 +364,16 @@ body {
   to { opacity: 1; }
 }
 
+@keyframes autoNextShrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.auto-next-bar {
+  transform-origin: left center;
+  animation: autoNextShrink 750ms linear forwards;
+}
+
 /* 稳重零位移交互：彻底禁用滑动/弹跳/缩放漂浮动画，仅保留极轻淡入 */
 .animate-page-in,
 .animate-slide-next,

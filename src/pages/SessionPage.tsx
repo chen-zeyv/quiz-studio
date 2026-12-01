@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
@@ -18,12 +21,14 @@ import {
   Star,
   StickyNote,
   X,
+  XCircle,
 } from 'lucide-react';
 import { db } from '../db/schema';
 import { DEFAULT_GRADING, type Attempt, type GradingRules, type Question, type SelfGrade, type Session } from '../db/types';
 import { getGrading, rebuildStats, recordAttempt, saveNote, saveSession, toggleStar } from '../db/repo';
 import { grade, isAnswered, type GradeResult } from '../core/grading';
 import { computeResult, formatDuration } from '../core/result';
+import { triggerFeedback } from '../core/feedback';
 import { uid } from '../core/id';
 import { useUI } from '../store/ui';
 import { QuestionView, answerLabel } from '../components/QuestionView';
@@ -46,6 +51,8 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [compactMemorize, setCompactMemorize] = useState(false);
   const [combo, setCombo] = useState(0);
   const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
+  const [autoNextPending, setAutoNextPending] = useState(false);
+  const [graduatedQid, setGraduatedQid] = useState<string | null>(null);
 
   const sRef = useRef<Session | null>(null);
   sRef.current = s;
@@ -60,6 +67,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       window.clearTimeout(autoNextTimer.current);
       autoNextTimer.current = null;
     }
+    setAutoNextPending(false);
   }, []);
 
   // ── 加载会话 ──
@@ -196,37 +204,63 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     setLastAttempt((m) => ({ ...m, [question.id]: a.id }));
   };
 
+  const handleToggleStar = async () => {
+    if (!q) return;
+    const wasStarred = !!stat?.starred;
+    triggerFeedback('tap');
+    await toggleStar(qid, q.bankId);
+    toast(wasStarred ? '已取消收藏' : '已加入收藏', wasStarred ? 'default' : 'ok');
+  };
+
   // ── 练习：提交判分 ──
   const submit = async () => {
     if (!s || !q || isExam || isMemorize || submitted) return;
-    if (q.type !== 'subjective' && !isAnswered(q, response)) return toast('请先作答');
+    if (q.type !== 'subjective' && !isAnswered(q, response)) {
+      triggerFeedback('bad');
+      return toast('请先选择或输入答案');
+    }
     const spent = (s.timeSpent[qid] ?? 0) + (Date.now() - enterAt.current);
     enterAt.current = Date.now();
     update((cur) => ({ ...cur, submitted: { ...cur.submitted, [qid]: true }, timeSpent: { ...cur.timeSpent, [qid]: spent } }));
-    if (q.type === 'subjective') return; // 等待自评
+    if (q.type === 'subjective') {
+      triggerFeedback('tap');
+      return; // 等待自评
+    }
     const wasInWrong = !!stat?.inWrongBook;
     const g = grade(q, response, rules);
-    setCombo((c) => (g.correct ? c + 1 : 0));
+    const nextCombo = g.correct ? combo + 1 : 0;
+    setCombo(nextCombo);
     await record(q, response, g, null, spent, !!s.unsure[qid]);
+    let graduated = false;
     if (wasInWrong && g.correct && !s.unsure[qid]) {
       const updated = await db.stats.get(qid);
       if (updated && !updated.inWrongBook) {
+        graduated = true;
+        setGraduatedQid(qid);
         toast('已攻克！连续答对达标，本题已移出错题本', 'ok');
       }
     }
-    // 有解析或标了不确定的题不自动跳题；使用受控 timer 避免切题后误跳
+    if (graduated || (g.correct && [3, 5, 10, 20].includes(nextCombo))) {
+      triggerFeedback('milestone');
+    } else {
+      triggerFeedback(g.correct ? 'ok' : 'bad');
+    }
+    // 有解析或标了不确定的题不自动跳题；使用受控 timer + 倒计时进度条，支持随时取消
     if (g.correct && !s.unsure[qid] && prefs.autoNext && idx < s.questionIds.length - 1 && !q.analysis.trim()) {
       clearAutoNext();
+      setAutoNextPending(true);
       const targetIdx = idx + 1;
       autoNextTimer.current = window.setTimeout(() => {
         autoNextTimer.current = null;
+        setAutoNextPending(false);
         goTo(targetIdx);
-      }, 650);
+      }, 750);
     }
   };
 
   const onSelfGrade = async (g: SelfGrade) => {
     if (!s || !q) return;
+    triggerFeedback(g === 'right' ? 'ok' : 'bad');
     update((cur) => ({ ...cur, selfGrades: { ...cur.selfGrades, [qid]: g } }));
     const res = grade(q, response, rules, g);
     const existing = lastAttempt[qid];
@@ -282,6 +316,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       }
       if (cur.kind === 'memorize') {
         finished.current = true;
+        triggerFeedback('milestone');
         await saveSession({ ...cur, status: 'finished', finishedAt: Date.now() });
         toast('背题完成', 'ok');
         return navigate({ name: 'bank', bankId: cur.bankId });
@@ -319,6 +354,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       }
       await saveSession({ ...next, status: 'finished', finishedAt: Date.now(), result });
       dirty.current = false;
+      triggerFeedback(auto ? 'bad' : 'milestone');
       if (auto) toast('考试时间到，已自动交卷', 'bad');
       navigate({ name: 'result', sessionId: next.id });
     },
@@ -392,7 +428,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         return;
       case 's':
       case 'S':
-        toggleStar(qid, q.bankId);
+        handleToggleStar();
         break;
       case 'u':
       case 'U':
@@ -567,8 +603,14 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
             const dy = e.changedTouches[0].clientY - touchStart.current.y;
             touchStart.current = null;
             if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-              if (dx < 0 && idx < total - 1) goTo(idx + 1);
-              else if (dx > 0 && idx > 0) goTo(idx - 1);
+              triggerFeedback('tap');
+              if (dx < 0) {
+                if (idx < total - 1) goTo(idx + 1);
+                else toast('已经是最后一题');
+              } else {
+                if (idx > 0) goTo(idx - 1);
+                else toast('已经是第一题');
+              }
             }
           }}
         >
@@ -627,17 +669,56 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
               {curGrade && curGrade.correct !== null && (
                 <div
                   className={cx(
-                    'mt-5 rounded-theme px-4 py-2.5 text-sm font-medium tabular-nums',
+                    'animate-expand-in relative mt-5 overflow-hidden rounded-xl border border-l-4 px-4 py-3 text-sm tabular-nums',
                     curGrade.correct
-                      ? 'animate-ok-glow animate-expand-in bg-ok-soft text-ok'
+                      ? 'border-ok/25 border-l-ok bg-ok-soft/90 text-ok'
                       : curGrade.ratio > 0
-                        ? 'animate-expand-in bg-warn-soft text-warn'
-                        : 'animate-shake-x bg-bad-soft text-bad',
+                        ? 'border-warn/25 border-l-warn bg-warn-soft/90 text-warn'
+                        : 'border-bad/25 border-l-bad bg-bad-soft/90 text-bad',
                   )}
                 >
-                  {curGrade.correct ? '✓ 回答正确' : curGrade.ratio > 0 ? `◐ 部分正确（得分 ${Math.round(curGrade.ratio * 100)}%）` : '✗ 回答错误'}
-                  {!curGrade.correct && q.type !== 'subjective' && q.type !== 'fill' && <span className="ml-2 font-normal">正确答案：{answerLabel(q, s.optionOrders[qid])}</span>}
-                  {s.timeSpent[qid] ? <span className="float-right font-normal opacity-70">用时 {formatDuration(s.timeSpent[qid] / 1000)}</span> : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {curGrade.correct ? (
+                      <CheckCircle2 size={17} className="shrink-0" />
+                    ) : curGrade.ratio > 0 ? (
+                      <AlertCircle size={17} className="shrink-0" />
+                    ) : (
+                      <XCircle size={17} className="shrink-0" />
+                    )}
+                    <span className="font-semibold">
+                      {curGrade.correct ? '回答正确' : curGrade.ratio > 0 ? `部分正确（${Math.round(curGrade.ratio * 100)}%）` : '回答错误'}
+                    </span>
+                    {curGrade.correct && combo >= 2 && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-ok/15 px-2 py-0.5 text-xs font-semibold text-ok">
+                        <Flame size={12} /> 连对 {combo} 题
+                      </span>
+                    )}
+                    {graduatedQid === qid ? (
+                      <span className="rounded-full bg-ok px-2 py-0.5 text-xs font-semibold text-white">已移出错题本</span>
+                    ) : (
+                      stat?.inWrongBook && (
+                        <span className="rounded-full bg-surface/80 px-2 py-0.5 text-xs font-medium text-muted">
+                          错题攻坚 {Math.min(stat.streak, rules.wrongRemoveStreak)}/{rules.wrongRemoveStreak}
+                        </span>
+                      )
+                    )}
+                    {!curGrade.correct && q.type !== 'subjective' && q.type !== 'fill' && (
+                      <span className="text-xs font-medium text-fg/80 sm:text-sm">正确答案：{answerLabel(q, s.optionOrders[qid])}</span>
+                    )}
+                    <span className="ml-auto flex items-center gap-2 text-xs font-normal opacity-80">
+                      {s.timeSpent[qid] ? <span>{formatDuration(s.timeSpent[qid] / 1000)}</span> : null}
+                      {autoNextPending && (
+                        <button
+                          type="button"
+                          onClick={clearAutoNext}
+                          className="rounded-md bg-surface/80 px-2 py-0.5 text-xs font-medium text-fg hover:bg-surface"
+                        >
+                          留在本题
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {autoNextPending && <div className="auto-next-bar absolute inset-x-0 bottom-0 h-0.5 bg-ok" />}
                 </div>
               )}
 
@@ -656,8 +737,8 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                 <Button size="sm" icon={<ChevronLeft size={16} />} onClick={() => goTo(idx - 1)} disabled={idx === 0} className="h-10 sm:h-9">
                   <span className="hidden sm:inline">上一题</span>
                 </Button>
-                <IconButton title={stat?.starred ? '取消收藏 (S)' : '收藏 (S)'} onClick={() => toggleStar(qid, q.bankId)} className="h-10 w-10 sm:h-9 sm:w-9">
-                  <Star key={stat?.starred ? 'starred' : 'unstarred'} size={17} className={stat?.starred ? 'animate-star-pop fill-warn text-warn' : ''} />
+                <IconButton title={stat?.starred ? '取消收藏 (S)' : '收藏 (S)'} onClick={handleToggleStar} className="h-10 w-10 sm:h-9 sm:w-9">
+                  <Star key={stat?.starred ? 'starred' : 'unstarred'} size={17} className={stat?.starred ? 'fill-warn text-warn' : ''} />
                 </IconButton>
                 {!isMemorize && (
                   <Button
@@ -776,6 +857,7 @@ function Legend({ items }: { items: [string, string][] }) {
 function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: string; note: string }) {
   const [open, setOpen] = useState(!!note);
   const [text, setText] = useState(note);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const textRef = useRef(text);
   const savedRef = useRef(note);
   textRef.current = text;
@@ -783,7 +865,19 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
   useEffect(() => {
     setText(note);
     savedRef.current = note;
+    setSaveState('idle');
   }, [note]);
+
+  useEffect(() => {
+    if (text === savedRef.current) return;
+    setSaveState('saving');
+    const t = window.setTimeout(async () => {
+      savedRef.current = text;
+      await saveNote(questionId, bankId, text);
+      setSaveState('saved');
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [text, questionId, bankId]);
 
   // 切题或卸载时自动落盘未失焦的笔记，避免键盘切题丢失输入
   useEffect(() => {
@@ -803,18 +897,27 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
   }
   return (
     <div className="mt-4">
-      <div className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-muted">
-        <StickyNote size={15} /> 我的笔记
+      <div className="mb-1.5 flex items-center justify-between text-sm font-medium text-muted">
+        <span className="flex items-center gap-1.5">
+          <StickyNote size={15} /> 我的笔记
+        </span>
+        {saveState === 'saving' && <span className="text-xs font-normal text-muted">保存中…</span>}
+        {saveState === 'saved' && (
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-ok">
+            <Check size={12} /> 已保存
+          </span>
+        )}
       </div>
       <Textarea
         rows={3}
         value={text}
         placeholder="记录笔记或口诀（自动保存）"
         onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
+        onBlur={async () => {
           if (text !== savedRef.current) {
             savedRef.current = text;
-            saveNote(questionId, bankId, text);
+            await saveNote(questionId, bankId, text);
+            setSaveState('saved');
           }
         }}
       />

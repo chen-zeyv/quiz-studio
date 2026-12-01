@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import type { Attempt, Session } from '../db/types';
 import { computeProgressTrend } from '../core/stats';
+import { triggerFeedback } from '../core/feedback';
 import { Badge, Card, cx } from './ui';
 
 interface ChartPoint {
@@ -88,7 +89,15 @@ function SvgTrendLine({
         const active = i === selectedIdx;
         const showXLabel = i === 0 || i === coords.length - 1 || i % labelStep === 0;
         return (
-          <g key={c.key} className="cursor-pointer" onClick={() => onSelect(i)} onMouseEnter={() => onSelect(i)}>
+          <g
+            key={c.key}
+            className="cursor-pointer"
+            onClick={() => {
+              if (i !== selectedIdx) triggerFeedback('tap');
+              onSelect(i);
+            }}
+            onMouseEnter={() => onSelect(i)}
+          >
             {active && <line x1={c.x} y1={padT} x2={c.x} y2={padT + plotH} stroke={strokeColor} strokeOpacity="0.3" strokeDasharray="2 2" />}
             {/* 增大移动端触控点击热区 */}
             <circle cx={c.x} cy={c.y} r="14" fill="transparent" />

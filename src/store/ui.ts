@@ -29,6 +29,10 @@ export interface Prefs {
   focusMode: boolean;
   /** 减弱动画 / 考前极速无延迟模式 */
   reduceMotion: boolean;
+  /** 移动端触感震动反馈 */
+  haptics: boolean;
+  /** 答题轻音效反馈 */
+  soundEffects: boolean;
 }
 
 interface UIState {
@@ -56,6 +60,8 @@ export const useUI = create<UIState>()(
         lastBackupAt: 0,
         focusMode: false,
         reduceMotion: false,
+        haptics: true,
+        soundEffects: true,
       },
       navigate: (r) => set((s) => ({ route: r, history: [...s.history.slice(-30), s.route] })),
       back: () =>
