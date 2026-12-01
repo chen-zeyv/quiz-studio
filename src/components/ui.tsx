@@ -58,10 +58,10 @@ export function IconButton({ className, title, ...rest }: ButtonHTMLAttributes<H
   );
 }
 
-/** 轻量分区容器：弱化笨重边框，强制 min-w-0 防止 Grid/Flex 子项横向撑破手机屏幕 */
+/** 轻量分区容器：柔和微边框与微弱层级阴影，强制 min-w-0 防横向溢出 */
 export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cx('min-w-0 max-w-full bg-surface border border-line/80 rounded-theme', className)} {...rest}>
+    <div className={cx('min-w-0 max-w-full rounded-theme border border-line/70 bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.03)]', className)} {...rest}>
       {children}
     </div>
   );
@@ -79,19 +79,19 @@ export function Badge({ children, tone = 'default', className }: { children: Rea
 }
 
 const fieldCls =
-  'w-full rounded-theme border border-line bg-surface px-3 text-sm text-fg placeholder:text-muted transition focus:outline-none focus:ring-2 focus:ring-primary/35 focus:border-primary';
+  'w-full rounded-theme border border-line bg-surface px-3.5 text-[15px] sm:text-sm text-fg placeholder:text-muted transition-colors focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary';
 
 export function Input({ className, ...rest }: ComponentProps<'input'>) {
-  return <input className={cx(fieldCls, 'h-9', className)} {...rest} />;
+  return <input className={cx(fieldCls, 'h-10.5 sm:h-9', className)} {...rest} />;
 }
 
 export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
-  return <textarea className={cx(fieldCls, 'py-2 leading-relaxed', className)} {...rest} />;
+  return <textarea className={cx(fieldCls, 'py-2.5 leading-relaxed', className)} {...rest} />;
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cx(fieldCls, 'h-9 pr-8', className)} {...rest}>
+    <select className={cx(fieldCls, 'h-10.5 pr-8 sm:h-9', className)} {...rest}>
       {children}
     </select>
   );
@@ -100,7 +100,7 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
 export function Field({ label, hint, children, className }: { label: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <label className={cx('block space-y-1.5', className)}>
-      <span className="text-sm font-medium text-fg">{label}</span>
+      <span className="text-xs font-medium text-muted sm:text-sm sm:text-fg">{label}</span>
       {children}
       {hint && <span className="block text-xs text-muted">{hint}</span>}
     </label>
@@ -109,19 +109,24 @@ export function Field({ label, hint, children, className }: { label: ReactNode; 
 
 export function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; hint?: ReactNode }) {
   return (
-    <label className="flex cursor-pointer items-start justify-between gap-4 py-1.5">
-      <span>
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="block text-xs text-muted">{hint}</span>}
+    <label className="flex cursor-pointer items-center justify-between gap-4 py-2">
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-fg">{label}</span>
+        {hint && <span className="mt-0.5 block text-xs text-muted">{hint}</span>}
       </span>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={cx('relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors duration-150', checked ? 'bg-primary' : 'bg-line')}
+        className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 sm:h-5 sm:w-9', checked ? 'bg-primary' : 'bg-line')}
       >
-        <span className={cx('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-all duration-150', checked ? 'left-[18px]' : 'left-0.5')} />
+        <span
+          className={cx(
+            'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-xs transition-all duration-150 sm:h-4 sm:w-4',
+            checked ? 'left-[22px] sm:left-[18px]' : 'left-0.5',
+          )}
+        />
       </button>
     </label>
   );

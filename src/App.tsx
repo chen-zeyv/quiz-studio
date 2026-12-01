@@ -118,12 +118,12 @@ function DesktopRail({ isDark, onOpenSearch }: { isDark: boolean; onOpenSearch: 
   );
 }
 
-/** 移动端原生底部 Tab 栏（顶部高亮指示条 + 触控弹性） */
+/** 移动端原生底部 Tab 栏（Material 3 / iOS 胶囊选中态） */
 function MobileTabBar() {
   const { route, navigate } = useUI();
   const wrongCount = useLiveQuery(() => db.stats.filter((s) => s.inWrongBook).count(), []) ?? 0;
   return (
-    <nav className="no-print pb-safe flex shrink-0 items-center justify-around border-t border-line bg-surface/95 backdrop-blur-md md:hidden">
+    <nav className="no-print pb-safe flex shrink-0 items-center justify-around border-t border-line/80 bg-surface px-1 pt-1 md:hidden">
       {NAV.map((n) => {
         const active = n.match.includes(route.name);
         const Icon = n.icon;
@@ -133,20 +133,24 @@ function MobileTabBar() {
             type="button"
             onClick={() => navigate(n.route)}
             className={cx(
-              'relative flex min-h-[54px] flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px]',
+              'relative flex min-h-[54px] flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] transition-colors',
               active ? 'font-semibold text-primary' : 'text-muted',
             )}
           >
-            {active && <span className="absolute top-0 h-[2.5px] w-8 rounded-b-full bg-primary" />}
-            <span className="relative">
-              <Icon size={20} strokeWidth={active ? 2.3 : 1.8} />
+            <span
+              className={cx(
+                'relative flex h-7 w-12 items-center justify-center rounded-full transition-colors',
+                active && 'bg-primary-soft text-primary',
+              )}
+            >
+              <Icon size={19} strokeWidth={active ? 2.2 : 1.8} />
               {n.route.name === 'wrong' && wrongCount > 0 && (
-                <span className="absolute -right-2.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-bad px-1 text-[10px] font-bold text-white tabular-nums">
+                <span className="absolute right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-bad px-1 text-[10px] font-bold text-white tabular-nums">
                   {wrongCount > 99 ? '99+' : wrongCount}
                 </span>
               )}
             </span>
-            <span>{n.shortLabel}</span>
+            <span className="leading-none">{n.shortLabel}</span>
           </button>
         );
       })}

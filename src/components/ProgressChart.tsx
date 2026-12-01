@@ -185,9 +185,9 @@ export function ProgressAnalyticsCard({ attempts, sessions }: { attempts: Attemp
         <div className="py-8 text-center text-xs text-muted">该时间段暂无作答数据</div>
       ) : (
         <>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted tabular-nums">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-bg/80 px-3 py-1.5 text-xs text-muted tabular-nums">
             <span className="truncate font-medium text-fg">{activePoint?.detail}</span>
-            {activePoint?.sub && <span>{activePoint.sub}</span>}
+            {activePoint?.sub && <span className="shrink-0">{activePoint.sub}</span>}
           </div>
           <SvgTrendLine points={points} selectedIdx={selectedIdx} onSelect={setSelectedIdx} tone={view === 'exam' ? 'ok' : 'primary'} />
         </>

@@ -376,7 +376,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
             <div className="space-y-4">
               {/* 多文件拖放区 */}
               <div
-                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-theme border-2 border-dashed border-line px-6 py-8 text-center transition hover:border-primary hover:bg-primary-soft/40"
+                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/35 bg-primary-soft/25 px-5 py-6 text-center transition-colors hover:border-primary hover:bg-primary-soft/45"
                 onClick={() => fileRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
@@ -386,13 +386,15 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
               >
                 {parsingLabel ? (
                   <>
-                    <Loader2 size={30} className="animate-spin text-primary" />
+                    <Loader2 size={28} className="animate-spin text-primary" />
                     <div className="text-sm font-medium">{parsingLabel}</div>
                   </>
                 ) : (
                   <>
-                    <FileUp size={28} className="text-muted" />
-                    <div className="text-sm font-medium">{entries.length ? '继续添加文件' : '选择或拖入文件'}</div>
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+                      <FileUp size={22} />
+                    </div>
+                    <div className="text-sm font-semibold text-fg">{entries.length ? '继续添加文件' : '选择或拖入题库文件'}</div>
                     <div className="text-xs text-muted">Word · PDF · Excel · Markdown · .qbank.zip</div>
                   </>
                 )}
@@ -713,18 +715,18 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
               ))}
             </div>
             <Toggle checked={withProgress} onChange={setWithProgress} label="包含学习进度" />
-            <div className="mt-4 space-y-2">
-              <Button variant="primary" className="w-full" icon={<Archive size={16} />} onClick={() => doExport('zip')} disabled={busy || !exportIds.size}>
-                导出迁移包 .qbank.zip
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-1">
+              <Button variant="primary" className="col-span-2 w-full sm:col-span-1" icon={<Archive size={15} />} onClick={() => doExport('zip')} disabled={busy || !exportIds.size}>
+                导出备份 .qbank.zip
               </Button>
-              <Button className="w-full" icon={<FileSpreadsheet size={16} />} onClick={() => doExport('xlsx')} disabled={busy || !exportIds.size}>
-                导出 Excel (.xlsx)
+              <Button className="w-full" icon={<FileSpreadsheet size={15} />} onClick={() => doExport('xlsx')} disabled={busy || !exportIds.size}>
+                Excel
               </Button>
-              <Button className="w-full" icon={<FileCode2 size={16} />} onClick={() => doExport('md')} disabled={busy || !exportIds.size}>
-                导出 Markdown (.md)
+              <Button className="w-full" icon={<FileCode2 size={15} />} onClick={() => doExport('md')} disabled={busy || !exportIds.size}>
+                Markdown
               </Button>
-              <Button className="w-full" icon={<FileJson size={16} />} onClick={() => doExport('json')} disabled={busy || !exportIds.size}>
-                导出 JSON（不含图片）
+              <Button className="col-span-2 w-full sm:col-span-1" icon={<FileJson size={15} />} onClick={() => doExport('json')} disabled={busy || !exportIds.size}>
+                JSON（无图片）
               </Button>
             </div>
             <div className="mt-3 text-xs text-muted">上次完整备份：{prefs.lastBackupAt ? new Date(prefs.lastBackupAt).toLocaleString() : '从未'}</div>

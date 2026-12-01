@@ -25,33 +25,33 @@
 /* ───────────── 主题 1：现代克制高级灰（默认 · 低饱和耐看） ───────────── */
 :root,
 [data-theme='modern'] {
-  --bg: #f5f6f8;
+  --bg: #f4f5f7;
   --surface: #ffffff;
   --surface-2: #eef0f4;
-  --fg: #181a20;
-  --muted: #686e7a;
-  --line: #e4e7ee;
+  --fg: #14171f;
+  --muted: #6b7280;
+  --line: #e6e8ef;
   --primary: #3b5bdb;
   --primary-fg: #ffffff;
-  --primary-soft: #edf2ff;
+  --primary-soft: #eef2ff;
   --ok: #12915c;
   --ok-soft: #ebfbee;
   --bad: #d64545;
   --bad-soft: #fff5f5;
   --warn: #c77c19;
   --warn-soft: #fff9db;
-  --hero-surface: linear-gradient(135deg, rgba(59, 91, 219, 0.07) 0%, rgba(92, 124, 250, 0.03) 55%, rgba(255, 255, 255, 0.9) 100%);
-  --reading-font: 'Segoe UI', ui-sans-serif, system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --radius: 12px;
+  --hero-surface: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);
+  --reading-font: -apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+  --radius: 14px;
 }
 .dark[data-theme='modern'],
 .dark [data-theme='modern'] {
-  --bg: #101217;
-  --surface: #171a21;
-  --surface-2: #20242e;
-  --fg: #eceff5;
+  --bg: #0e1015;
+  --surface: #161922;
+  --surface-2: #1f2430;
+  --fg: #eef1f7;
   --muted: #8f96a6;
-  --line: #272c38;
+  --line: #252b38;
   --primary: #748ffc;
   --primary-fg: #0e1118;
   --primary-soft: #1d2540;

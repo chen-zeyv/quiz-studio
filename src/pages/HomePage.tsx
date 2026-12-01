@@ -19,7 +19,7 @@ import { createBank, deleteSession } from '../db/repo';
 import { startFilteredSession, startListSession } from '../db/sessionService';
 import { computeStudyOverview, isReviewDue } from '../core/stats';
 import { useUI } from '../store/ui';
-import { Badge, Button, EmptyState, IconButton, promptDialog, toast } from '../components/ui';
+import { Badge, Button, EmptyState, IconButton, cx, promptDialog, toast } from '../components/ui';
 import { ProgressAnalyticsCard } from '../components/ProgressChart';
 import { parseQuestionText } from '../core/textParser';
 import { importParsed } from '../io/convert';
@@ -109,57 +109,70 @@ export function HomePage() {
   const backupDue = totalAttempts > 0 && Date.now() - lastBackupAt > 7 * 86400_000;
   const todayAcc = overview && overview.todayCount > 0 ? Math.round((overview.todayCorrect / overview.todayCount) * 100) : null;
   return (
-    <div className="mx-auto max-w-5xl px-5 py-5 sm:px-8 sm:py-8">
-      {/* 柔光低饱和学习头部面板 */}
-      <section className="hero-soft mb-6 rounded-2xl border border-line/90 p-5 sm:p-6">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-          <div className="space-y-2">
-            <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl">学习主页</h1>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-0.5 text-sm text-muted tabular-nums">
-              <span className="flex items-center gap-1.5">
-                <span>今日已刷</span>
-                <b className="font-semibold text-fg">{overview?.todayCount ?? 0} 题</b>
-                {todayAcc !== null && <Badge tone="ok">{todayAcc}% 正确</Badge>}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Flame size={15} className="text-warn" />
-                <b className="font-semibold text-fg">{overview?.streakDays ?? 0}</b>
-                <span>天连学</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <CalendarClock size={15} className="text-primary" />
-                <b className="font-semibold text-fg">{overview?.dueCount ?? 0}</b>
-                <span>题待复习</span>
-              </span>
+    <div className="mx-auto max-w-5xl px-4 py-4 sm:px-8 sm:py-8">
+      {/* 移动端仪表盘式学习头部：三列清晰指标 + 均衡操作栏 */}
+      <section className="hero-soft mb-5 rounded-2xl border border-line/75 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:mb-6 sm:p-6">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <h1 className="text-lg font-bold tracking-tight text-fg sm:text-2xl">学习主页</h1>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-command-search'))}
+            className="inline-flex h-8.5 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs font-medium text-muted active:opacity-80 md:hidden"
+          >
+            <Search size={13} /> 搜题
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5 sm:max-w-lg">
+          <div className="rounded-xl bg-surface/90 px-3 py-2.5 ring-1 ring-line/60">
+            <div className="text-[11px] text-muted">今日刷题</div>
+            <div className="mt-1 flex items-baseline gap-1 tabular-nums">
+              <span className="text-xl font-bold text-fg">{overview?.todayCount ?? 0}</span>
+              <span className="text-[11px] text-muted">题</span>
+            </div>
+            {todayAcc !== null && <div className="mt-0.5 text-[11px] font-medium text-ok">{todayAcc}% 正确</div>}
+          </div>
+
+          <div className="rounded-xl bg-surface/90 px-3 py-2.5 ring-1 ring-line/60">
+            <div className="flex items-center gap-1 text-[11px] text-muted">
+              <Flame size={12} className="text-warn" /> 连续学习
+            </div>
+            <div className="mt-1 flex items-baseline gap-1 tabular-nums">
+              <span className="text-xl font-bold text-fg">{overview?.streakDays ?? 0}</span>
+              <span className="text-[11px] text-muted">天</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {overview && overview.dueCount > 0 ? (
-              <Button variant="primary" icon={<Sparkles size={15} />} onClick={startDueReview}>
-                立即复习（{overview.dueCount}）
-              </Button>
-            ) : active.length > 0 ? (
-              <Button variant="primary" icon={<Play size={15} />} onClick={() => navigate({ name: 'session', sessionId: active[0].id })}>
-                继续上次进度
-              </Button>
-            ) : (
-              <Button variant="primary" icon={<FolderPlus size={15} />} onClick={newBank}>
-                新建题库
-              </Button>
-            )}
-            <Button variant="secondary" icon={<Upload size={15} />} onClick={() => navigate({ name: 'io' })}>
-              导入文件
-            </Button>
-            <Button
-              variant="ghost"
-              icon={<Search size={15} />}
-              onClick={() => window.dispatchEvent(new CustomEvent('open-command-search'))}
-              className="md:hidden"
-            >
-              搜索
-            </Button>
+          <div className="rounded-xl bg-surface/90 px-3 py-2.5 ring-1 ring-line/60">
+            <div className="flex items-center gap-1 text-[11px] text-muted">
+              <CalendarClock size={12} className="text-primary" /> 待复习
+            </div>
+            <div className="mt-1 flex items-baseline gap-1 tabular-nums">
+              <span className={cx('text-xl font-bold', (overview?.dueCount ?? 0) > 0 ? 'text-primary' : 'text-fg')}>
+                {overview?.dueCount ?? 0}
+              </span>
+              <span className="text-[11px] text-muted">题</span>
+            </div>
           </div>
+        </div>
+
+        <div className="mt-4 flex items-center gap-2.5">
+          {overview && overview.dueCount > 0 ? (
+            <Button variant="primary" className="h-10 flex-1 sm:h-9.5 sm:flex-none" icon={<Sparkles size={15} />} onClick={startDueReview}>
+              开始复习（{overview.dueCount}）
+            </Button>
+          ) : active.length > 0 ? (
+            <Button variant="primary" className="h-10 flex-1 sm:h-9.5 sm:flex-none" icon={<Play size={15} />} onClick={() => navigate({ name: 'session', sessionId: active[0].id })}>
+              继续上次进度
+            </Button>
+          ) : (
+            <Button variant="primary" className="h-10 flex-1 sm:h-9.5 sm:flex-none" icon={<FolderPlus size={15} />} onClick={newBank}>
+              新建题库
+            </Button>
+          )}
+          <Button variant="secondary" className="h-10 sm:h-9.5" icon={<Upload size={15} />} onClick={() => navigate({ name: 'io' })}>
+            导入
+          </Button>
         </div>
       </section>
 

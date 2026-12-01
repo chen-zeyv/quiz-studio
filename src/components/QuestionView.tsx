@@ -156,12 +156,12 @@ export function QuestionView({
         </div>
       )}
 
-      <div className="flex items-start gap-2">
-        {index !== undefined && <span className="mt-[0.15em] shrink-0 font-semibold text-primary">{index + 1}.</span>}
-        <div className="min-w-0 flex-1">
-          <Badge tone="primary" className="mb-1.5 mr-2 align-middle">
-            {QUESTION_TYPE_LABEL[q.type]}
-          </Badge>
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Badge tone="primary">{QUESTION_TYPE_LABEL[q.type]}</Badge>
+          {index !== undefined && <span className="text-xs font-medium text-muted tabular-nums">第 {index + 1} 题</span>}
+        </div>
+        <div className="min-w-0">
           <RichText text={q.stem} />
         </div>
       </div>
@@ -192,9 +192,8 @@ export function QuestionView({
                   onToggleEliminate(o.id);
                 }}
                 className={cx(
-                  'option-item animate-option-in group flex min-h-[52px] items-center gap-3.5 rounded-xl border px-4 py-3',
+                  'option-item group flex min-h-[54px] items-center gap-3.5 rounded-2xl border px-4 py-3.5',
                   !locked && 'cursor-pointer',
-                  selected && !reveal && 'animate-select-pulse',
                   state,
                   elim && 'option-eliminated',
                 )}
@@ -353,7 +352,7 @@ export function QuestionView({
 
       {/* 解析：支持口诀速背精简视图、长解析折叠、结构化分块与乱序字母智能对照 */}
       {analysisVisible && hasAnalysisContent && (
-        <div className="animate-expand-in rounded-xl border border-line/90 bg-bg/65 px-4 py-3.5">
+        <div className="animate-expand-in rounded-2xl border border-line/80 bg-bg/75 px-4 py-4">
           <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[0.85em] font-semibold text-primary">
             <span className="inline-flex items-center gap-1.5">
               {compactActive ? <Sparkles size={14} /> : <BookOpen size={14} />}

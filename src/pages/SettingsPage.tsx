@@ -105,28 +105,28 @@ export function SettingsPage() {
       <h1 className="text-xl font-bold sm:text-2xl">设置</h1>
 
       {/* 外观与排版 */}
-      <Card className="space-y-5 p-6">
-        <div className="flex items-center gap-2 text-base font-semibold">
-          <Palette size={18} /> 外观与阅读排版
+      <Card className="space-y-5 p-4 sm:p-6">
+        <div className="flex items-center gap-2 text-sm font-semibold sm:text-base">
+          <Palette size={17} className="text-primary" /> 外观与排版
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-3 gap-2.5">
           {THEMES.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setPrefs({ theme: t.id })}
               className={cx(
-                'rounded-theme border p-3.5 text-left transition',
-                prefs.theme === t.id ? 'border-primary bg-primary-soft/60 ring-1 ring-primary' : 'border-line hover:bg-surface2',
+                'flex flex-col items-center rounded-xl border px-2.5 py-3 text-center transition-colors sm:items-start sm:p-3.5 sm:text-left',
+                prefs.theme === t.id ? 'border-primary bg-primary-soft/70 ring-1 ring-primary' : 'border-line bg-bg/40 hover:bg-surface2',
               )}
             >
-              <div className="mb-2 flex items-center gap-1.5">
+              <div className="mb-2 flex items-center gap-1">
                 {t.swatch.map((c, i) => (
-                  <span key={i} className="h-4 w-4 rounded-full border border-black/10" style={{ background: c }} />
+                  <span key={i} className="h-3.5 w-3.5 rounded-full border border-black/10 sm:h-4 sm:w-4" style={{ background: c }} />
                 ))}
               </div>
-              <div className="text-sm font-semibold">{t.name}</div>
+              <div className="text-xs font-semibold sm:text-sm">{t.name}</div>
             </button>
           ))}
         </div>
@@ -179,12 +179,12 @@ export function SettingsPage() {
       </Card>
 
       {/* 刷题行为 */}
-      <Card className="space-y-4 p-6">
-        <div className="flex items-center gap-2 text-base font-semibold">
-          <SlidersHorizontal size={18} /> 刷题行为偏好
+      <Card className="space-y-4 p-4 sm:p-6">
+        <div className="flex items-center gap-2 text-sm font-semibold sm:text-base">
+          <SlidersHorizontal size={17} className="text-primary" /> 刷题偏好
         </div>
         <Field label="默认出题顺序">
-          <Select value={prefs.defaultOrder} onChange={(e) => setPrefs({ defaultOrder: e.target.value as PracticeOrder })} className="max-w-xs">
+          <Select value={prefs.defaultOrder} onChange={(e) => setPrefs({ defaultOrder: e.target.value as PracticeOrder })} className="sm:max-w-xs">
             {(Object.keys(ORDER_LABEL) as PracticeOrder[]).map((o) => (
               <option key={o} value={o}>
                 {ORDER_LABEL[o]}
@@ -192,21 +192,11 @@ export function SettingsPage() {
             ))}
           </Select>
         </Field>
-        <Toggle
-          checked={prefs.shuffleOptions}
-          onChange={(v) => setPrefs({ shuffleOptions: v })}
-          label="默认选项乱序"
-        />
-        <Toggle
-          checked={prefs.autoNext}
-          onChange={(v) => setPrefs({ autoNext: v })}
-          label="练习答对后自动下一题"
-        />
-        <Toggle
-          checked={!!prefs.reduceMotion}
-          onChange={(v) => setPrefs({ reduceMotion: v })}
-          label="减弱动画（极速模式）"
-        />
+        <div className="divide-y divide-line/60">
+          <Toggle checked={prefs.shuffleOptions} onChange={(v) => setPrefs({ shuffleOptions: v })} label="默认选项乱序" />
+          <Toggle checked={prefs.autoNext} onChange={(v) => setPrefs({ autoNext: v })} label="练习答对后自动下一题" />
+          <Toggle checked={!!prefs.reduceMotion} onChange={(v) => setPrefs({ reduceMotion: v })} label="减弱动画（极速模式）" />
+        </div>
       </Card>
 
       {/* 桌面端快捷键速查 */}
