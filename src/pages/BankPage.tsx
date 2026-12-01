@@ -188,34 +188,22 @@ export function BankPage({ bankId }: { bankId: string }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="border-b border-line bg-surface px-5 pb-0 pt-4 sm:px-8 sm:pt-5">
-        <div className="mb-3.5 flex flex-wrap items-center gap-3 sm:mb-4 sm:items-start sm:gap-4">
+      <header className="border-b border-line/80 bg-surface px-4 pb-0 pt-3.5 sm:px-8 sm:pt-5">
+        <div className="mb-3 flex items-center gap-2 sm:mb-4 sm:gap-3">
           <IconButton title="返回" onClick={() => navigate({ name: 'home' })}>
             <ChevronLeft size={20} />
           </IconButton>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-bold sm:text-xl">{bank.name}</h1>
-            <p className="mt-0.5 text-xs text-muted sm:text-sm">
+            <h1 className="truncate text-base font-bold sm:text-xl">{bank.name}</h1>
+            <p className="text-[11px] text-muted sm:mt-0.5 sm:text-sm">
               {units} 题 · {chapters.length} 章节{data.papers.length > 0 ? ` · ${data.papers.length} 套卷` : ''}
             </p>
           </div>
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <Button size="sm" variant="primary" icon={<Play size={15} />} onClick={() => setSetup({ open: true, kind: 'practice' })} disabled={!units}>
-              练习
-            </Button>
-            <Button size="sm" icon={<BookOpenText size={15} />} onClick={() => setSetup({ open: true, kind: 'memorize' })} disabled={!units}>
-              背题
-            </Button>
-            <Button size="sm" icon={<GraduationCap size={15} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
-              模考
-            </Button>
-            <Button size="sm" variant="soft" icon={<Upload size={15} />} onClick={() => navigate({ name: 'io', bankId })}>
-              导入
-            </Button>
-            <IconButton title="导出 / 备份" onClick={() => navigate({ name: 'io', bankId })}>
-              <Download size={17} />
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+            <IconButton title="导入 / 导出" onClick={() => navigate({ name: 'io', bankId })}>
+              <Upload size={17} />
             </IconButton>
-            <IconButton title="题库设置与判分规则" onClick={() => setSettingsOpen(true)}>
+            <IconButton title="题库设置" onClick={() => setSettingsOpen(true)}>
               <Settings2 size={17} />
             </IconButton>
             <IconButton
@@ -232,22 +220,41 @@ export function BankPage({ bankId }: { bankId: string }) {
             </IconButton>
           </div>
         </div>
-        <div className="flex gap-1 overflow-x-auto">
+
+        <div className="mb-3 grid grid-cols-3 gap-2 sm:mb-4 sm:flex sm:w-auto">
+          <Button size="sm" variant="primary" className="h-9.5 sm:h-8.5" icon={<Play size={15} />} onClick={() => setSetup({ open: true, kind: 'practice' })} disabled={!units}>
+            练习
+          </Button>
+          <Button size="sm" variant="soft" className="h-9.5 sm:h-8.5" icon={<BookOpenText size={15} />} onClick={() => setSetup({ open: true, kind: 'memorize' })} disabled={!units}>
+            背题
+          </Button>
+          <Button size="sm" className="h-9.5 sm:h-8.5" icon={<GraduationCap size={15} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
+            模考
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-4 sm:flex sm:gap-1">
           {(
             [
               ['questions', '题目', ListChecks],
               ['knowledge', '考点', BarChart3],
-              ['files', `文件 (${data.sourceFiles.length})`, FolderOpen],
-              ['papers', `套卷 (${data.papers.length})`, FileStack],
+              ['files', `文件`, FolderOpen],
+              ['papers', `套卷`, FileStack],
             ] as const
           ).map(([k, label, Icon]) => (
             <button
               key={k}
               type="button"
               onClick={() => setTab(k)}
-              className={cx('flex items-center gap-1.5 border-b-2 px-3 pb-2.5 text-sm', tab === k ? 'border-primary font-medium text-primary' : 'border-transparent text-muted hover:text-fg')}
+              className={cx(
+                'flex items-center justify-center gap-1 border-b-2 px-2 pb-2.5 text-xs transition-colors sm:px-3.5 sm:text-sm',
+                tab === k ? 'border-primary font-semibold text-primary' : 'border-transparent text-muted hover:text-fg',
+              )}
             >
-              <Icon size={15} /> {label}
+              <Icon size={14} className="shrink-0" />
+              <span>{label}</span>
+              {k === 'files' && data.sourceFiles.length > 0 && <span className="text-[10px] opacity-70 tabular-nums">{data.sourceFiles.length}</span>}
+              {k === 'papers' && data.papers.length > 0 && <span className="text-[10px] opacity-70 tabular-nums">{data.papers.length}</span>}
             </button>
           ))}
         </div>
@@ -350,7 +357,7 @@ export function BankPage({ bankId }: { bankId: string }) {
             </div>
 
             {selected.size > 0 && (
-              <div className="flex flex-wrap items-center gap-2 border-b border-line bg-primary-soft px-6 py-2 text-sm">
+              <div className="no-scrollbar flex items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-line bg-primary-soft px-4 py-2 text-sm sm:flex-wrap sm:px-6">
                 <span className="font-medium text-primary">已选 {selected.size} 项</span>
                 <Button size="sm" onClick={() => startSelected('practice')}>
                   练习所选
@@ -913,32 +920,35 @@ function KnowledgeTab({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
-      {/* 一体化状态与操作条（去 4 卡片堆叠） */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-theme bg-bg px-4 py-3.5">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm tabular-nums">
-          <span>
-            <span className="text-muted">考点</span> <b className="font-semibold">{points.length}</b>
-          </span>
-          <span>
-            <span className="text-muted">含口诀/易错</span> <b className="font-semibold text-primary">{structuredCount}</b> 题
-          </span>
-          <span>
-            <span className="text-muted">薄弱考点</span> <b className="font-semibold text-bad">{weakCount}</b>
-          </span>
+    <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+      <div className="mb-4 space-y-3 rounded-2xl border border-line/70 bg-surface p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+          <div className="rounded-xl bg-bg/80 py-2">
+            <div className="text-lg font-bold text-fg">{points.length}</div>
+            <div className="text-[11px] text-muted">总考点</div>
+          </div>
+          <div className="rounded-xl bg-bg/80 py-2">
+            <div className="text-lg font-bold text-primary">{structuredCount}</div>
+            <div className="text-[11px] text-muted">含口诀</div>
+          </div>
+          <div className="rounded-xl bg-bg/80 py-2">
+            <div className="text-lg font-bold text-bad">{weakCount}</div>
+            <div className="text-[11px] text-muted">薄弱项</div>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           <Button
             size="sm"
             variant="primary"
+            className="h-9.5 sm:h-8.5"
             icon={<Sparkles size={14} />}
             disabled={!allAnswerableIds.length}
             onClick={() => onStart(allAnswerableIds, `${bankName} · 口诀速背`, 'memorize')}
           >
-            整库口诀速背
+            口诀速背
           </Button>
-          <Button size="sm" icon={<Download size={14} />} disabled={!allAnswerableIds.length || exporting} onClick={doExportCram}>
-            导出速背清单 (.md)
+          <Button size="sm" className="h-9.5 sm:h-8.5" icon={<Download size={14} />} disabled={!allAnswerableIds.length || exporting} onClick={doExportCram}>
+            导出速背清单
           </Button>
         </div>
       </div>

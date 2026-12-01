@@ -101,47 +101,54 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
   const printableList = visible.map((id) => qmap.get(id)).filter((q): q is Question => !!q);
 
   return (
-    <div className="mx-auto max-w-5xl px-5 py-5 sm:px-8 sm:py-8">
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <IconButton title="返回题库" onClick={() => navigate({ name: 'bank', bankId: s.bankId })}>
-          <ChevronLeft size={20} />
-        </IconButton>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-bold sm:text-xl">{s.title}</h1>
-          <div className="text-xs text-muted sm:text-sm">
-            {isExam ? `模拟考试${s.paperId ? ` · 第 ${s.round} 轮` : ''}` : '练习结果'} · {new Date(s.finishedAt ?? s.startedAt).toLocaleString()}
+    <div className="mx-auto max-w-5xl px-4 py-4 sm:px-8 sm:py-8">
+      <div className="mb-5 space-y-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <IconButton title="返回题库" onClick={() => navigate({ name: 'bank', bankId: s.bankId })}>
+            <ChevronLeft size={20} />
+          </IconButton>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-bold sm:text-xl">{s.title}</h1>
+            <div className="text-[11px] text-muted sm:text-sm">
+              {isExam ? `模考${s.paperId ? ` · 第 ${s.round} 轮` : ''}` : '练习结果'} · {new Date(s.finishedAt ?? s.startedAt).toLocaleString()}
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" icon={<Printer size={15} />} onClick={() => setPrintOpen(true)} disabled={!printableList.length}>
-            打印 / PDF
+            打印<span className="hidden sm:inline"> / PDF</span>
           </Button>
-          {wrongIds.length > 0 && (
-            <Button
-              size="sm"
-              icon={<RotateCcw size={15} />}
-              onClick={async () => {
-                const ns = await startListSession(s.bankId, wrongIds, `${s.title} · 错题重做`, prefs.shuffleOptions);
-                if (ns) navigate({ name: 'session', sessionId: ns.id });
-              }}
-            >
-              重做错题（{wrongIds.length}）
-            </Button>
-          )}
-          {s.paperId && (
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={async () => {
-                const ns = await startPaperExam(s.paperId!, prefs.shuffleOptions);
-                if (!ns) return toast('套卷不存在', 'bad');
-                navigate({ name: 'session', sessionId: ns.id });
-              }}
-            >
-              再考一轮
-            </Button>
-          )}
         </div>
+        {(wrongIds.length > 0 || s.paperId) && (
+          <div className="flex gap-2">
+            {wrongIds.length > 0 && (
+              <Button
+                size="sm"
+                variant={s.paperId ? 'soft' : 'primary'}
+                className="h-9.5 flex-1 sm:h-8.5 sm:flex-none"
+                icon={<RotateCcw size={15} />}
+                onClick={async () => {
+                  const ns = await startListSession(s.bankId, wrongIds, `${s.title} · 错题重做`, prefs.shuffleOptions);
+                  if (ns) navigate({ name: 'session', sessionId: ns.id });
+                }}
+              >
+                重做错题（{wrongIds.length}）
+              </Button>
+            )}
+            {s.paperId && (
+              <Button
+                size="sm"
+                variant="primary"
+                className="h-9.5 flex-1 sm:h-8.5 sm:flex-none"
+                onClick={async () => {
+                  const ns = await startPaperExam(s.paperId!, prefs.shuffleOptions);
+                  if (!ns) return toast('套卷不存在', 'bad');
+                  navigate({ name: 'session', sessionId: ns.id });
+                }}
+              >
+                再考一轮
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       <Card className="mb-5 grid gap-4 p-5 sm:grid-cols-5 sm:p-6">
@@ -298,9 +305,9 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
 
 function Stat({ label, value, tone, sub }: { label: string; value: number; tone?: 'ok' | 'bad'; sub?: string }) {
   return (
-    <div className="flex flex-col justify-center rounded-theme bg-surface2 px-4 py-3">
-      <div className={cx('text-2xl font-bold', tone === 'ok' && 'text-ok', tone === 'bad' && 'text-bad')}>{value}</div>
-      <div className="text-xs text-muted">{label}</div>
+    <div className="flex flex-col items-center justify-center rounded-xl bg-bg/80 px-3 py-2.5 text-center sm:items-start sm:px-4 sm:py-3 sm:text-left">
+      <div className={cx('text-xl font-bold tabular-nums sm:text-2xl', tone === 'ok' && 'text-ok', tone === 'bad' && 'text-bad')}>{value}</div>
+      <div className="text-[11px] text-muted sm:text-xs">{label}</div>
       {sub && <div className="mt-0.5 text-[11px] text-muted">{sub}</div>}
     </div>
   );

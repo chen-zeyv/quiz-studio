@@ -58,14 +58,20 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
   const banksWithItems = data ? data.banks.filter((b) => data.questions.some((q) => q.bankId === b.id)) : [];
 
   return (
-    <div className="mx-auto max-w-5xl px-5 py-5 sm:px-8 sm:py-8">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-xl font-bold sm:text-2xl">{title}</h1>
-          <Badge>{list.length}</Badge>
+    <div className="mx-auto max-w-5xl px-4 py-4 sm:px-8 sm:py-8">
+      <div className="mb-4 space-y-3 sm:mb-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-bold sm:text-2xl">{title}</h1>
+            <Badge>{list.length}</Badge>
+          </div>
+          <Button size="sm" variant="ghost" icon={<Printer size={15} />} onClick={() => setPrintOpen(true)} disabled={!list.length}>
+            打印<span className="hidden sm:inline"> / PDF</span>
+          </Button>
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <Select className="min-w-[120px] flex-1 sm:w-44 sm:flex-none" value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Select className="min-w-[120px] flex-1 sm:w-48 sm:flex-none" value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
             <option value="">全部题库</option>
             {banksWithItems.map((b) => (
               <option key={b.id} value={b.id}>
@@ -74,19 +80,18 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
             ))}
           </Select>
           {kind === 'starred' && (
-            <Button size="sm" variant={onlyNotes ? 'soft' : 'secondary'} icon={<StickyNote size={14} />} onClick={() => setOnlyNotes((v) => !v)}>
+            <Button size="sm" className="h-10.5 sm:h-9" variant={onlyNotes ? 'soft' : 'secondary'} icon={<StickyNote size={14} />} onClick={() => setOnlyNotes((v) => !v)}>
               仅笔记
             </Button>
           )}
-          <Button size="sm" variant="ghost" icon={<Printer size={14} />} onClick={() => setPrintOpen(true)} disabled={!list.length}>
-            打印<span className="hidden sm:inline"> / PDF</span>
-          </Button>
-          <Button size="sm" icon={<BookOpenText size={14} />} onClick={() => start(true)} disabled={!list.length}>
-            背题
-          </Button>
-          <Button size="sm" variant="primary" icon={<Play size={14} />} onClick={() => start(false)} disabled={!list.length}>
-            练习（{bankFilter ? list.length : list.filter((q) => q.bankId === list[0]?.bankId).length}）
-          </Button>
+          <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto">
+            <Button size="sm" variant="soft" className="h-9.5 sm:h-9" icon={<BookOpenText size={14} />} onClick={() => start(true)} disabled={!list.length}>
+              背题
+            </Button>
+            <Button size="sm" variant="primary" className="h-9.5 sm:h-9" icon={<Play size={14} />} onClick={() => start(false)} disabled={!list.length}>
+              练习（{bankFilter ? list.length : list.filter((q) => q.bankId === list[0]?.bankId).length}）
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -100,7 +105,7 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
           />
         </div>
       ) : (
-        <div className="divide-y divide-line overflow-hidden rounded-theme border border-line/80 bg-surface">
+        <div className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line/70 bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           {list.map((q) => {
             const st = data.stats.get(q.id)!;
             const open = expanded.has(q.id);

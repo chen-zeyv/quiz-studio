@@ -464,7 +464,6 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const doneCount = isExam || isMemorize ? s.questionIds.filter((id) => statusOf(id) !== 'none').length : Object.keys(s.submitted).length;
   const allDone = !isExam && !isMemorize && s.questionIds.every((id) => s.submitted[id]);
   const curGrade = reveal && !isMemorize ? grade(q, response, rules, s.selfGrades[qid]) : null;
-  const kindLabel = isExam ? `模拟考试${s.round > 1 ? ` · 第 ${s.round} 轮` : ''}` : isMemorize ? '背题模式' : '练习模式';
   const elimSet = new Set(eliminated[qid] ?? []);
 
   const exitSession = async () => {
@@ -481,15 +480,15 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   return (
     <div className="flex h-full flex-col">
       {/* 顶栏 */}
-      <header className="no-print flex items-center gap-2 border-b border-line bg-surface px-4 py-2.5 sm:gap-3 sm:px-5">
+      <header className="no-print flex items-center gap-2 border-b border-line/80 bg-surface px-3.5 py-2.5 sm:gap-3 sm:px-5">
         <IconButton title="退出" onClick={exitSession}>
           <ChevronLeft size={20} />
         </IconButton>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{s.title}</div>
-          <div className="text-xs text-muted tabular-nums">
-            {idx + 1} / {total} · {kindLabel}
-          </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="truncate text-sm font-semibold text-fg">{s.title}</div>
+          <span className="shrink-0 rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums">
+            {idx + 1}/{total}
+          </span>
         </div>
         {isExam && (
           <div className="flex items-center gap-1">
@@ -652,7 +651,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
 
           {/* 底部贴合式操作栏（桌面端 Fluent 贴边条 / 移动端拇指吸底栏） */}
           {!paused && (
-            <footer className="no-print pb-safe shrink-0 border-t border-line bg-surface px-4 py-2.5 sm:px-6">
+            <footer className="no-print pb-safe shrink-0 border-t border-line/80 bg-surface px-4 py-2.5 shadow-[0_-1px_3px_rgba(15,23,42,0.04)] sm:px-6">
               <div className="mx-auto flex items-center gap-1.5 sm:gap-2" style={{ maxWidth: prefs.contentWidth }}>
                 <Button size="sm" icon={<ChevronLeft size={16} />} onClick={() => goTo(idx - 1)} disabled={idx === 0} className="h-10 sm:h-9">
                   <span className="hidden sm:inline">上一题</span>
@@ -717,7 +716,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                   <X size={14} />
                 </IconButton>
               </div>
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="grid grid-cols-6 gap-2 lg:grid-cols-5 lg:gap-1.5">
               {s.questionIds.map((id, i) => {
                 const st = statusOf(id);
                 return (
@@ -729,7 +728,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                       if (window.innerWidth < 1024) setCardOpen(false);
                     }}
                     className={cx(
-                      'relative flex h-9 items-center justify-center rounded-md border text-xs font-medium transition',
+                      'relative flex h-10 items-center justify-center rounded-xl border text-xs font-semibold tabular-nums transition-colors lg:h-9 lg:rounded-md',
                       i === idx && 'ring-2 ring-primary ring-offset-1 ring-offset-surface',
                       st === 'ok' && 'border-ok bg-ok text-white',
                       st === 'bad' && 'border-bad bg-bad text-white',
