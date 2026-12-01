@@ -156,5 +156,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          gh release create "$TAG" all-artifacts/*/* --title "刷题工作台 $TAG" --notes "包含 Windows (.exe/.msi/便携版)、Android (.apk) 与 PWA 离线网页包。" --clobber || \
-          gh release upload "$TAG" all-artifacts/*/* --clobber
+          REPO="${{ github.repository }}"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" all-artifacts/*/* -R "$REPO" --clobber
+          else
+            gh release create "$TAG" all-artifacts/*/* -R "$REPO" --title "刷题工作台 $TAG" --notes "包含 Windows (.exe/.msi/便携版)、Android (.apk) 与 PWA 离线网页包。"
+          fi
