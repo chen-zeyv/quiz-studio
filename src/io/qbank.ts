@@ -455,6 +455,7 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<string
     let cacheUri = '';
     let docsUri = '';
     let savedToDocs = false;
+    let lastErr = '';
 
     // 1) 写入 CACHE（无需任何存储权限，且默认受 Android FileProvider 授权可分享）
     try {
@@ -465,8 +466,8 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<string
         recursive: true,
       });
       cacheUri = res.uri;
-    } catch {
-      // 若 CACHE 异常，下面继续尝试 DOCUMENTS
+    } catch (e) {
+      lastErr = String((e as Error)?.message ?? e ?? '');
     }
 
     // 2) 同时尝试落盘到 Documents/QuizStudio/ 方便文件管理器直接查看
@@ -479,13 +480,13 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<string
       });
       docsUri = res.uri;
       savedToDocs = true;
-    } catch {
-      // 部分旧版系统或受限目录可能拒绝写入 Documents，忽略并依赖分享面板
+    } catch (e) {
+      if (!lastErr) lastErr = String((e as Error)?.message ?? e ?? '');
     }
 
     const shareUri = cacheUri || docsUri;
     if (!shareUri) {
-      throw new Error('无法写入手机存储，请确认安装包为最新版本后重试');
+      throw new Error(`无法写入手机存储${lastErr ? `（${lastErr}）` : ''}，请确认安装最新 APK`);
     }
 
     const shared = await capShareFile(cap, safeName, shareUri);

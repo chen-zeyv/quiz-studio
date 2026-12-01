@@ -74,13 +74,16 @@ jobs:
 
       - name: 初始化 Capacitor Android 工程
         run: |
-          npm install --no-save @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7 @capacitor/filesystem@^7 @capacitor/share@^7
+          npm install @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7 @capacitor/filesystem@^7 @capacitor/share@^7
           npx cap add android
           mkdir -p assets
           convert -background none -density 384 public/icon.svg -resize 1024x1024 assets/icon-only.png || true
           cp assets/icon-only.png assets/icon-foreground.png || true
           npx --yes @capacitor/assets generate --android || true
           npx cap sync android
+          cat android/capacitor.settings.gradle
+          grep -q "capacitor-filesystem" android/capacitor.settings.gradle
+          grep -q "capacitor-share" android/capacitor.settings.gradle
 
       - name: 配置 Android 文件分享路径与大内存导出支持
         run: |
