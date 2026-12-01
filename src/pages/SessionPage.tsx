@@ -251,8 +251,12 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       triggerFeedback('milestone');
       if (!prefs.reduceMotion) {
         const id = Date.now();
-        setBurst({ id, label: graduated ? '已攻克 ✓' : `${nextCombo} 连对`, tone: graduated ? 'ok' : 'gold' });
-        window.setTimeout(() => setBurst((cur) => (cur?.id === id ? null : cur)), 900);
+        setBurst({
+          id,
+          label: graduated ? '错题已攻克 ✓' : nextCombo >= 10 ? `${nextCombo} 连对 · 势如破竹` : `${nextCombo} 连对`,
+          tone: graduated ? 'ok' : 'gold',
+        });
+        window.setTimeout(() => setBurst((cur) => (cur?.id === id ? null : cur)), 1200);
       }
     } else {
       triggerFeedback(g.correct ? 'ok' : 'bad');
@@ -624,29 +628,48 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
           style={{ width: `${(doneCount / total) * 100}%` }}
         />
         {!isExam && !isMemorize && burst && (
-          <div key={burst.id} className="pointer-events-none absolute right-5 top-2 z-20 flex items-center justify-center">
+          <div key={burst.id} className="combo-banner pointer-events-none fixed left-1/2 top-16 z-40 flex items-center justify-center">
             {([
-              ['-22px', '-12px'],
-              ['22px', '-14px'],
-              ['-14px', '14px'],
-              ['16px', '12px'],
-              ['-28px', '2px'],
-              ['28px', '-2px'],
-            ] as const).map(([sx, sy], i) => (
+              ['-54px', '-24px', '-35deg'],
+              ['54px', '-26px', '40deg'],
+              ['-42px', '22px', '-70deg'],
+              ['44px', '20px', '65deg'],
+              ['-66px', '0px', '-20deg'],
+              ['66px', '-2px', '25deg'],
+              ['-24px', '-34px', '-50deg'],
+              ['26px', '-32px', '55deg'],
+              ['-18px', '28px', '-80deg'],
+              ['20px', '26px', '85deg'],
+              ['-76px', '-14px', '-40deg'],
+              ['76px', '12px', '45deg'],
+            ] as const).map(([sx, sy, sr], i) => (
               <span
                 key={i}
-                style={{ '--sx': sx, '--sy': sy } as React.CSSProperties}
-                className={cx('combo-spark absolute h-1.5 w-1.5 rounded-full', burst.tone === 'ok' ? 'bg-ok' : i % 2 === 0 ? 'bg-warn' : 'bg-primary')}
+                style={{ '--sx': sx, '--sy': sy, '--sr': sr } as React.CSSProperties}
+                className={cx(
+                  'combo-spark absolute rounded-full',
+                  i % 3 === 0 ? 'h-2 w-2' : 'h-1.5 w-2.5',
+                  burst.tone === 'ok'
+                    ? i % 2 === 0
+                      ? 'bg-ok'
+                      : 'bg-primary'
+                    : i % 3 === 0
+                      ? 'bg-warn'
+                      : i % 3 === 1
+                        ? 'bg-primary'
+                        : 'bg-ok',
+                )}
               />
             ))}
-            <span
+            <div
               className={cx(
-                'combo-float rounded-full px-2.5 py-0.5 text-xs font-bold shadow-xs',
-                burst.tone === 'ok' ? 'bg-ok text-white' : 'bg-warn text-white',
+                'glass-surface flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-bold shadow-lg',
+                burst.tone === 'ok' ? 'border-ok/40 text-ok' : 'border-warn/45 text-warn',
               )}
             >
-              {burst.label}
-            </span>
+              {burst.tone === 'ok' ? <Sparkles size={15} /> : <Flame size={15} />}
+              <span>{burst.label}</span>
+            </div>
           </div>
         )}
       </div>
@@ -725,6 +748,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                 selfGrade={s.selfGrades[qid] ?? null}
                 onSelfGrade={!isMemorize && !isExam ? onSelfGrade : undefined}
                 gradingRules={rules}
+                celebrate={!isExam && !isMemorize && !prefs.reduceMotion}
                 index={idx}
                 fontSize={prefs.fontSize}
               />

@@ -10,7 +10,7 @@ import { useUI } from '../store/ui';
 import { QuestionView } from '../components/QuestionView';
 import { PrintModal } from '../components/PrintModal';
 import { plainText } from './BankPage';
-import { Badge, Button, EmptyState, IconButton, Input, Select, toast } from '../components/ui';
+import { Badge, Button, EmptyState, IconButton, Input, Select, cx, toast } from '../components/ui';
 
 const PAGE_SIZE = 50;
 
@@ -73,11 +73,36 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-4 sm:px-8 sm:py-8">
-      <div className="mb-4 space-y-3 sm:mb-5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-bold sm:text-2xl">{title}</h1>
-            <Badge>{list.length}</Badge>
+      <div className="mb-5 space-y-3.5">
+        {/* 差异化彩色状态横幅：错题本用暖红攻坚风，收藏夹用琥珀书签风 */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5 sm:px-5"
+          style={{
+            background:
+              kind === 'wrong'
+                ? 'linear-gradient(135deg, var(--bad-soft) 0%, var(--surface) 100%)'
+                : 'linear-gradient(135deg, var(--warn-soft) 0%, var(--surface) 100%)',
+            border: '1px solid var(--line)',
+          }}
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className={cx(
+                'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+                kind === 'wrong' ? 'bg-bad text-white' : 'bg-warn text-white',
+              )}
+            >
+              {kind === 'wrong' ? <CircleAlert size={19} /> : <Star size={19} />}
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold sm:text-xl">{title}</h1>
+                <Badge tone={kind === 'wrong' ? 'bad' : 'warn'}>{list.length} 题</Badge>
+              </div>
+              <div className="text-xs text-muted">
+                {kind === 'wrong' ? `${banksWithItems.length} 个题库待攻克` : `${list.filter((q) => !!data?.stats.get(q.id)?.note).length} 条附笔记`}
+              </div>
+            </div>
           </div>
           <div className="flex items-center gap-1">
             {expanded.size > 0 && (

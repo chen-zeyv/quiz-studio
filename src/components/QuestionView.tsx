@@ -34,6 +34,8 @@ export interface QuestionViewProps {
   selfGrade?: SelfGrade | null;
   onSelfGrade?: (g: SelfGrade) => void;
   gradingRules?: GradingRules;
+  /** 练习模式下开启正确选项柔和扫光 */
+  celebrate?: boolean;
   index?: number;
   fontSize?: number;
 }
@@ -82,6 +84,7 @@ export function QuestionView({
   selfGrade,
   onSelfGrade,
   gradingRules = DEFAULT_GRADING,
+  celebrate = false,
   index,
   fontSize = 16,
 }: QuestionViewProps) {
@@ -196,13 +199,14 @@ export function QuestionView({
                   onToggleEliminate(o.id);
                 }}
                 className={cx(
-                  'option-item group flex min-h-[54px] items-center gap-3.5 rounded-2xl border px-4 py-3.5',
+                  'option-item group relative flex min-h-[54px] items-center gap-3.5 overflow-hidden rounded-2xl border px-4 py-3.5',
                   !locked && 'cursor-pointer',
                   state,
                   elim && 'option-eliminated',
                 )}
                 title={!reveal && onToggleEliminate ? '右键或点右侧图标：排除 / 恢复此选项' : undefined}
               >
+                {celebrate && reveal && isAnswer && selected && <span className="option-shine-overlay" />}
                 <span
                   className={cx(
                     'flex h-7 w-7 shrink-0 items-center justify-center border text-[0.82em] font-semibold transition-colors duration-150',

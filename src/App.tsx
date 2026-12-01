@@ -153,7 +153,7 @@ function MobileTabBar() {
   const { route, navigate } = useUI();
   const wrongCount = useLiveQuery(() => db.stats.filter((s) => s.inWrongBook).count(), []) ?? 0;
   return (
-    <nav className="no-print pb-safe flex shrink-0 items-center justify-around border-t border-line/80 bg-surface px-1 pt-1 md:hidden">
+    <nav className="no-print glass-surface pb-safe flex shrink-0 items-center justify-around border-t border-line/70 px-1 pt-1 md:hidden">
       {NAV.map((n) => {
         const active = n.match.includes(route.name);
         const Icon = n.icon;
