@@ -802,8 +802,7 @@ function FilesTab({
         ) : (
           <>
             <FileUp size={24} className="text-muted" />
-            <div className="text-sm font-medium">选择或拖入文件追加</div>
-            <div className="text-xs text-muted">Word · PDF · Excel · Markdown</div>
+            <div className="text-sm font-medium">添加文件</div>
           </>
         )}
         <input

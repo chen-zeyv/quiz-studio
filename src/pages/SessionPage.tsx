@@ -50,6 +50,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [paused, setPaused] = useState(false);
   const [compactMemorize, setCompactMemorize] = useState(false);
   const [combo, setCombo] = useState(0);
+  const [burst, setBurst] = useState<{ id: number; label: string; tone: 'gold' | 'ok' } | null>(null);
   const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
   const [autoNextPending, setAutoNextPending] = useState(false);
   const [graduatedQid, setGraduatedQid] = useState<string | null>(null);
@@ -245,8 +246,14 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         toast('已攻克！连续答对达标，本题已移出错题本', 'ok');
       }
     }
-    if (graduated || (g.correct && [3, 5, 10, 20].includes(nextCombo))) {
+    const isMilestone = g.correct && (nextCombo === 3 || nextCombo === 5 || (nextCombo >= 10 && nextCombo % 5 === 0));
+    if (graduated || isMilestone) {
       triggerFeedback('milestone');
+      if (!prefs.reduceMotion) {
+        const id = Date.now();
+        setBurst({ id, label: graduated ? '已攻克 ✓' : `${nextCombo} 连对`, tone: graduated ? 'ok' : 'gold' });
+        window.setTimeout(() => setBurst((cur) => (cur?.id === id ? null : cur)), 900);
+      }
     } else {
       triggerFeedback(g.correct ? 'ok' : 'bad');
     }
@@ -561,9 +568,16 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         {!isExam && !isMemorize && combo >= 2 && (
           <div
             key={combo}
-            className="animate-pop flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn tabular-nums"
+            className={cx(
+              'combo-ring flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums',
+              combo >= 10
+                ? 'bg-primary text-primary-fg'
+                : combo >= 5
+                  ? 'bg-warn text-white'
+                  : 'bg-warn-soft text-warn',
+            )}
           >
-            <Flame size={13} className="text-warn" /> ×{combo}
+            <Flame size={13} /> ×{combo}
           </div>
         )}
         {isMemorize && (
@@ -601,8 +615,40 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         )}
       </header>
 
-      <div className="h-1 bg-surface2">
-        <div className="h-full bg-primary transition-all duration-500 ease-out" style={{ width: `${(doneCount / total) * 100}%` }} />
+      <div className="relative h-1 bg-surface2">
+        <div
+          className={cx(
+            'h-full transition-all duration-500 ease-out',
+            !isExam && !isMemorize && combo >= 3 ? 'bg-gradient-to-r from-primary via-ok to-warn' : 'bg-primary',
+          )}
+          style={{ width: `${(doneCount / total) * 100}%` }}
+        />
+        {!isExam && !isMemorize && burst && (
+          <div key={burst.id} className="pointer-events-none absolute right-5 top-2 z-20 flex items-center justify-center">
+            {([
+              ['-22px', '-12px'],
+              ['22px', '-14px'],
+              ['-14px', '14px'],
+              ['16px', '12px'],
+              ['-28px', '2px'],
+              ['28px', '-2px'],
+            ] as const).map(([sx, sy], i) => (
+              <span
+                key={i}
+                style={{ '--sx': sx, '--sy': sy } as React.CSSProperties}
+                className={cx('combo-spark absolute h-1.5 w-1.5 rounded-full', burst.tone === 'ok' ? 'bg-ok' : i % 2 === 0 ? 'bg-warn' : 'bg-primary')}
+              />
+            ))}
+            <span
+              className={cx(
+                'combo-float rounded-full px-2.5 py-0.5 text-xs font-bold shadow-xs',
+                burst.tone === 'ok' ? 'bg-ok text-white' : 'bg-warn text-white',
+              )}
+            >
+              {burst.label}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="relative flex min-h-0 flex-1">
