@@ -4,6 +4,7 @@ import { ArrowLeftRight, BookOpen, CircleAlert, Library, Loader2, Moon, RefreshC
 import { useUI, type Route } from './store/ui';
 import { db } from './db/schema';
 import { applySwUpdate, subscribeSwUpdate } from './pwa';
+import { triggerFeedback } from './core/feedback';
 import { Button, DialogHost, Toaster, cx } from './components/ui';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CommandSearch } from './components/CommandSearch';
@@ -131,7 +132,10 @@ function MobileTabBar() {
           <button
             key={n.label}
             type="button"
-            onClick={() => navigate(n.route)}
+            onClick={() => {
+              if (!active) triggerFeedback('tap');
+              navigate(n.route);
+            }}
             className={cx(
               'relative flex min-h-[54px] flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[11px] transition-colors',
               active ? 'font-semibold text-primary' : 'text-muted',

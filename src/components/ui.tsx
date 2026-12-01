@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { create } from 'zustand';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { triggerFeedback } from '../core/feedback';
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(' ');
@@ -118,7 +119,10 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
         type="button"
         role="switch"
         aria-checked={checked}
-        onClick={() => onChange(!checked)}
+        onClick={() => {
+          triggerFeedback('tap');
+          onChange(!checked);
+        }}
         className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 sm:h-5 sm:w-9', checked ? 'bg-primary' : 'bg-line')}
       >
         <span
@@ -263,21 +267,21 @@ export function Toaster() {
   const items = useToastStore((s) => s.items);
   const remove = useToastStore((s) => s.remove);
   return (
-    <div className="no-print pointer-events-none fixed inset-x-5 bottom-20 z-[60] flex flex-col items-center gap-2 md:inset-x-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2">
+    <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-5 bottom-20 z-[60] flex flex-col items-center gap-2 md:inset-x-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2">
       {items.map((t) => (
         <button
           key={t.id}
           type="button"
           onClick={() => remove(t.id)}
           className={cx(
-            'animate-toast-in pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full px-4 py-2 text-left text-sm font-medium shadow-lg',
+            'animate-toast-in pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-2xl px-4 py-2.5 text-left text-sm font-medium shadow-lg',
             t.tone === 'ok' && 'bg-ok text-white',
             t.tone === 'bad' && 'bg-bad text-white',
             t.tone === 'default' && 'bg-fg text-bg',
           )}
         >
           {t.tone === 'ok' ? <CheckCircle2 size={16} className="shrink-0" /> : t.tone === 'bad' ? <AlertCircle size={16} className="shrink-0" /> : <Info size={15} className="shrink-0 opacity-80" />}
-          <span className="truncate">{t.text}</span>
+          <span className="break-words">{t.text}</span>
         </button>
       ))}
     </div>

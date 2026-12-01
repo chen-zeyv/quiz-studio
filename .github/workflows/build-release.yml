@@ -82,6 +82,27 @@ jobs:
           npx --yes @capacitor/assets generate --android || true
           npx cap sync android
 
+      - name: 配置 Android 文件分享路径与大内存导出支持
+        run: |
+          mkdir -p android/app/src/main/res/xml
+          cat << 'EOF' > android/app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="my_cache_files" path="." />
+              <external-cache-path name="my_external_cache_files" path="." />
+              <files-path name="my_files" path="." />
+              <external-files-path name="my_external_files" path="." />
+              <external-path name="my_external_storage" path="." />
+          </paths>
+          EOF
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q 'android:largeHeap="true"' "$MANIFEST"; then
+            sed -i 's/<application /<application android:largeHeap="true" /' "$MANIFEST"
+          fi
+          if ! grep -q 'WRITE_EXTERNAL_STORAGE' "$MANIFEST"; then
+            sed -i 's|</manifest>|    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n</manifest>|' "$MANIFEST"
+          fi
+
       - name: 编译 Android APK
         run: |
           cd android

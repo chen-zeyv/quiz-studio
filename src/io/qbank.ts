@@ -384,7 +384,12 @@ interface CapFilesystemPlugin {
   writeFile(opts: { path: string; data: string; directory: string; recursive?: boolean }): Promise<{ uri: string }>;
 }
 interface CapSharePlugin {
-  share(opts: { title?: string; text?: string; url?: string; dialogTitle?: string }): Promise<unknown>;
+  share(opts: { title?: string; text?: string; url?: string; files?: string[]; dialogTitle?: string }): Promise<unknown>;
+}
+interface CapBridge {
+  isNativePlatform?: () => boolean;
+  Plugins?: { Filesystem?: CapFilesystemPlugin; Share?: CapSharePlugin };
+  nativePromise?: <T = unknown>(pluginName: string, methodName: string, options?: Record<string, unknown>) => Promise<T>;
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -400,48 +405,109 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+async function capWriteFile(cap: CapBridge, opts: { path: string; data: string; directory: string; recursive?: boolean }): Promise<{ uri: string }> {
+  if (cap.Plugins?.Filesystem?.writeFile) {
+    return cap.Plugins.Filesystem.writeFile(opts);
+  }
+  if (cap.nativePromise) {
+    return cap.nativePromise<{ uri: string }>('Filesystem', 'writeFile', opts);
+  }
+  throw new Error('未检测到原生文件系统插件');
+}
+
+async function capShareFile(cap: CapBridge, safeName: string, uri: string): Promise<boolean> {
+  const invoke = async (opts: { title?: string; url?: string; files?: string[]; dialogTitle?: string }) => {
+    if (cap.Plugins?.Share?.share) return cap.Plugins.Share.share(opts);
+    if (cap.nativePromise) return cap.nativePromise('Share', 'share', opts);
+    throw new Error('NO_SHARE');
+  };
+  // Capacitor 7 Android 优先使用 files 数组分享本地文件，失败再回退 url
+  try {
+    await invoke({ title: safeName, files: [uri], dialogTitle: '保存或分享导出文件' });
+    return true;
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e ?? '');
+    if (/cancel/i.test(msg)) return true; // 用户主动关闭分享面板
+    try {
+      await invoke({ title: safeName, url: uri, dialogTitle: '保存或分享导出文件' });
+      return true;
+    } catch (e2) {
+      const msg2 = String((e2 as Error)?.message ?? e2 ?? '');
+      if (/cancel/i.test(msg2)) return true;
+      return false;
+    }
+  }
+}
+
 /**
  * 跨平台保存/导出文件：
- * - Android / iOS Capacitor 原生壳：写入 Documents/QuizStudio/（受限时回退 Cache）并唤起系统分享弹窗
- * - 浏览器 / PWA / Windows 桌面端：触发标准下载到系统「下载」文件夹
+ * - Android / iOS Capacitor 原生壳：先写 CACHE 目录确保 FileProvider 100% 可分享，同时尝试写一份到 Documents/QuizStudio/，再弹系统分享/保存面板
+ * - 手机浏览器 / PWA：优先调用系统 Web Share 文件分享，不支持则回退标准下载
+ * - 桌面端浏览器 / Windows：触发标准下载到系统「下载」文件夹
  */
 export async function downloadBlob(blob: Blob, filename: string): Promise<string> {
   const safeName = filename.replace(/[\\/:*?"<>|]/g, '_');
-  const cap = (window as unknown as { Capacitor?: { Plugins?: { Filesystem?: CapFilesystemPlugin; Share?: CapSharePlugin } } }).Capacitor;
-  const fs = cap?.Plugins?.Filesystem;
-  const share = cap?.Plugins?.Share;
+  const cap = (window as unknown as { Capacitor?: CapBridge }).Capacitor;
+  const isNative = !!(cap && (cap.isNativePlatform?.() || cap.Plugins?.Filesystem));
 
-  if (fs) {
+  if (isNative && cap) {
     const base64 = await blobToBase64(blob);
-    let uri = '';
+    let cacheUri = '';
+    let docsUri = '';
     let savedToDocs = false;
+
+    // 1) 写入 CACHE（无需任何存储权限，且默认受 Android FileProvider 授权可分享）
     try {
-      const res = await fs.writeFile({
-        path: `QuizStudio/${safeName}`,
-        data: base64,
-        directory: 'DOCUMENTS',
-        recursive: true,
-      });
-      uri = res.uri;
-      savedToDocs = true;
-    } catch {
-      const res = await fs.writeFile({
+      const res = await capWriteFile(cap, {
         path: safeName,
         data: base64,
         directory: 'CACHE',
         recursive: true,
       });
-      uri = res.uri;
+      cacheUri = res.uri;
+    } catch {
+      // 若 CACHE 异常，下面继续尝试 DOCUMENTS
     }
 
-    if (share && uri) {
-      try {
-        await share.share({ title: safeName, url: uri, dialogTitle: '保存或分享导出文件' });
-      } catch {
-        // 用户取消分享面板时忽略，文件已落盘
-      }
+    // 2) 同时尝试落盘到 Documents/QuizStudio/ 方便文件管理器直接查看
+    try {
+      const res = await capWriteFile(cap, {
+        path: `QuizStudio/${safeName}`,
+        data: base64,
+        directory: 'DOCUMENTS',
+        recursive: true,
+      });
+      docsUri = res.uri;
+      savedToDocs = true;
+    } catch {
+      // 部分旧版系统或受限目录可能拒绝写入 Documents，忽略并依赖分享面板
     }
-    return savedToDocs ? `已保存到 Documents/QuizStudio/${safeName}` : '已生成文件，可通过分享面板保存';
+
+    const shareUri = cacheUri || docsUri;
+    if (!shareUri) {
+      throw new Error('无法写入手机存储，请确认安装包为最新版本后重试');
+    }
+
+    const shared = await capShareFile(cap, safeName, shareUri);
+    if (savedToDocs && shared) return `已调起保存/分享，并备份至 Documents/QuizStudio/${safeName}`;
+    if (savedToDocs) return `已保存到 Documents/QuizStudio/${safeName}`;
+    if (shared) return '已调起系统分享面板，请选择「保存到文件」或发送到其他应用';
+    throw new Error('文件已生成但未能调起系统分享，请更新至最新 APK');
+  }
+
+  // 手机浏览器 / PWA：优先尝试原生文件分享面板
+  const isMobileTouch = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (isMobileTouch && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const file = new File([blob], safeName, { type: blob.type || 'application/octet-stream' });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: safeName, files: [file] });
+        return '已调起系统保存/分享面板';
+      }
+    } catch (e) {
+      if ((e as DOMException)?.name === 'AbortError') return '已取消导出';
+      // 其他错误自动回退到标准浏览器下载
+    }
   }
 
   const url = URL.createObjectURL(blob);
@@ -451,6 +517,6 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<string
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
   return '已导出到系统「下载」文件夹';
 }

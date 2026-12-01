@@ -21,6 +21,7 @@ import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type QuestionType } from '../db/types';
 import { createBank } from '../db/repo';
 import { applyDetachedAnswers, parseQuestionText, type ParsedQuestion } from '../core/textParser';
+import { triggerFeedback } from '../core/feedback';
 import { importParsed } from '../io/convert';
 import { downloadBlob, exportJson, exportMarkdown, exportQBankZip, importQBankZip, mergeData, type MergeReport } from '../io/qbank';
 import {
@@ -301,7 +302,10 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
 
   const doExport = async (fmt: 'zip' | 'json' | 'xlsx' | 'md') => {
     const ids = Array.from(exportIds);
-    if (!ids.length) return toast('请选择要导出的题库', 'bad');
+    if (!ids.length) {
+      triggerFeedback('bad');
+      return toast('请选择要导出的题库', 'bad');
+    }
     setBusy(true);
     try {
       const stamp = new Date().toISOString().slice(0, 10);
@@ -315,7 +319,11 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
         msg = await exportExcel(ids, `${safe}-${stamp}.xlsx`);
       } else msg = await downloadBlob(await exportMarkdown(ids), `${safe}-${stamp}.md`);
       if (fmt === 'zip' && withProgress && ids.length === banks.length) setPrefs({ lastBackupAt: Date.now() });
+      triggerFeedback('ok');
       toast(msg, 'ok');
+    } catch (e) {
+      triggerFeedback('bad');
+      toast('导出失败：' + (e as Error).message, 'bad');
     } finally {
       setBusy(false);
     }
@@ -409,8 +417,15 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                   variant="ghost"
                   icon={<FileSpreadsheet size={14} />}
                   onClick={async () => {
-                    const { downloadTemplate } = await import('../io/spreadsheet');
-                    toast(await downloadTemplate(), 'ok');
+                    try {
+                      const { downloadTemplate } = await import('../io/spreadsheet');
+                      const msg = await downloadTemplate();
+                      triggerFeedback('ok');
+                      toast(msg, 'ok');
+                    } catch (e) {
+                      triggerFeedback('bad');
+                      toast('导出失败：' + (e as Error).message, 'bad');
+                    }
                   }}
                 >
                   下载 Excel 模板
@@ -419,7 +434,16 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                   size="sm"
                   variant="ghost"
                   icon={<FileCode2 size={14} />}
-                  onClick={async () => toast(await downloadBlob(new Blob([MD_HELP], { type: 'text/markdown' }), 'Markdown题库格式说明.md'), 'ok')}
+                  onClick={async () => {
+                    try {
+                      const msg = await downloadBlob(new Blob([MD_HELP], { type: 'text/markdown' }), 'Markdown题库格式说明.md');
+                      triggerFeedback('ok');
+                      toast(msg, 'ok');
+                    } catch (e) {
+                      triggerFeedback('bad');
+                      toast('导出失败：' + (e as Error).message, 'bad');
+                    }
+                  }}
                 >
                   下载文本排版说明
                 </Button>
@@ -716,8 +740,8 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
             </div>
             <Toggle checked={withProgress} onChange={setWithProgress} label="包含学习进度" />
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-1">
-              <Button variant="primary" className="col-span-2 w-full sm:col-span-1" icon={<Archive size={15} />} onClick={() => doExport('zip')} disabled={busy || !exportIds.size}>
-                导出备份 .qbank.zip
+              <Button variant="primary" className="col-span-2 w-full sm:col-span-1" icon={busy ? <Loader2 size={15} className="animate-spin" /> : <Archive size={15} />} onClick={() => doExport('zip')} disabled={busy || !exportIds.size}>
+                {busy ? '正在生成文件…' : '导出备份 .qbank.zip'}
               </Button>
               <Button className="w-full" icon={<FileSpreadsheet size={15} />} onClick={() => doExport('xlsx')} disabled={busy || !exportIds.size}>
                 Excel
@@ -729,7 +753,10 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                 JSON（无图片）
               </Button>
             </div>
-            <div className="mt-3 text-xs text-muted">上次完整备份：{prefs.lastBackupAt ? new Date(prefs.lastBackupAt).toLocaleString() : '从未'}</div>
+            <div className="mt-3 space-y-1 text-xs text-muted">
+              <div>上次完整备份：{prefs.lastBackupAt ? new Date(prefs.lastBackupAt).toLocaleString() : '从未'}</div>
+              <div className="md:hidden">导出后将弹出系统分享/保存面板，并尝试同步存至 Documents/QuizStudio/。</div>
+            </div>
           </Card>
 
           <details className="rounded-theme border border-line/80 bg-surface px-4 py-3 text-xs text-muted">

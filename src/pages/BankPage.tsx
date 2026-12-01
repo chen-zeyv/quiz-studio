@@ -29,6 +29,7 @@ import { QUESTION_TYPE_LABEL, type Paper, type Question, type QuestionStat, type
 import { batchUpdateQuestions, deleteBank, deleteQuestions, deleteSourceFile, descendantChapterIds, renameTag, toggleStar } from '../db/repo';
 import { isReviewDue } from '../core/stats';
 import { computeKnowledgeDiagnostics, parseAnalysisSections } from '../core/analysis';
+import { triggerFeedback } from '../core/feedback';
 import { startListSession, startPaperExam } from '../db/sessionService';
 import { SUPPORTED_FILE_ACCEPT, parseUploadedFile } from '../io/parseFile';
 import { importParsed } from '../io/convert';
@@ -913,7 +914,11 @@ function KnowledgeTab({
       const blob = await exportCramSheetMarkdown(bankId);
       const safe = bankName.replace(/[\\/:*?"<>|]/g, '_');
       const msg = await downloadBlob(blob, `${safe}-考前口诀速背清单.md`);
+      triggerFeedback('ok');
       toast(msg, 'ok');
+    } catch (e) {
+      triggerFeedback('bad');
+      toast('导出失败：' + (e as Error).message, 'bad');
     } finally {
       setExporting(false);
     }
