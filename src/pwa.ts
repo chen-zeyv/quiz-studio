@@ -5,6 +5,13 @@ function notifyUpdate(hasUpdate: boolean) {
   updateListeners.forEach((fn) => fn(hasUpdate));
 }
 
+/** 检测是否运行在原生壳（Capacitor Android/iOS 或 Tauri 桌面端） */
+export function isNativeShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as { Capacitor?: unknown; __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown };
+  return Boolean(w.Capacitor || w.__TAURI_INTERNALS__ || w.__TAURI__);
+}
+
 /** 订阅新版本更新通知（返回取消订阅函数） */
 export function subscribeSwUpdate(fn: (hasUpdate: boolean) => void): () => void {
   updateListeners.add(fn);
@@ -21,9 +28,36 @@ export function applySwUpdate() {
   waitingWorker.postMessage({ type: 'SKIP_WAITING' });
 }
 
-/** 注册离线缓存 Service Worker（仅在生产环境生效） */
+/**
+ * 注册离线缓存 Service Worker：
+ * - 原生壳（Android APK / Windows EXE）本身已内置全部本地资源，严禁注册 SW，
+ *   且启动时主动注销旧版残留 SW 并清空旧缓存，避免覆盖安装后界面卡在旧版本。
+ * - 纯浏览器 / PWA 环境正常注册离线缓存。
+ */
 export function registerServiceWorker() {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) return;
+
+  if (isNativeShell()) {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .then(() =>
+        typeof caches !== 'undefined'
+          ? caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('quiz-studio-')).map((k) => caches.delete(k))))
+          : undefined,
+      )
+      .then(() => {
+        if (hadController && !sessionStorage.getItem('__sw_cleaned__')) {
+          sessionStorage.setItem('__sw_cleaned__', '1');
+          window.location.reload();
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  if (!import.meta.env.PROD) return;
 
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -59,6 +93,7 @@ export function registerServiceWorker() {
 
 /** 查询当前离线缓存是否已激活 */
 export async function isOfflineReady(): Promise<boolean> {
+  if (isNativeShell()) return true;
   if (!('serviceWorker' in navigator)) return false;
   try {
     const reg = await navigator.serviceWorker.getRegistration('./');

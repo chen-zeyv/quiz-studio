@@ -326,12 +326,12 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
   const activeWarnings = activeEntry ? [...activeEntry.docWarnings, ...collectItemWarnings(activeEntry.items)] : [];
 
   return (
-    <div className="mx-auto max-w-6xl px-5 py-5 sm:px-8 sm:py-8">
+    <div className="mx-auto max-w-6xl overflow-x-hidden px-4 py-5 sm:px-8 sm:py-8">
       <h1 className="text-xl font-bold sm:text-2xl">导入 / 导出</h1>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_320px]">
+      <div className="mt-5 grid min-w-0 gap-5 lg:grid-cols-[1fr_320px]">
         {/* 导入主卡片 */}
-        <Card className="p-5 sm:p-6">
+        <Card className="min-w-0 overflow-hidden p-4 sm:p-6">
           <div className="mb-4 flex items-center gap-2 text-base font-semibold">
             <Upload size={18} /> 导入题库
           </div>
@@ -517,9 +517,9 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
 
                   {/* 当前选中文件预览 / 文本微调 */}
                   {activeEntry && activeEntry.kind === 'questions' && !activeEntry.error && (
-                    <div className="space-y-3 rounded-theme border border-line p-4">
+                    <div className="min-w-0 space-y-3 overflow-hidden rounded-theme border border-line p-3.5 sm:p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-sm font-semibold">
+                        <div className="min-w-0 break-all text-sm font-semibold">
                           预览：{activeEntry.fileName}（{countParsedItems(activeEntry.items)} 题）
                         </div>
                         {activeEntry.rawText !== undefined && (
@@ -686,8 +686,8 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
         </Card>
 
         {/* 右侧导出与说明 */}
-        <div className="space-y-6">
-          <Card className="p-6">
+        <div className="min-w-0 space-y-5">
+          <Card className="min-w-0 p-4 sm:p-6">
             <div className="mb-4 flex items-center gap-2 text-base font-semibold">
               <Download size={18} /> 导出 / 备份
             </div>
@@ -762,22 +762,22 @@ function PreviewList({ items }: { items: ParsedQuestion[] }) {
     n++;
     if (n > LIMIT) return null;
     return (
-      <div key={`${p.line}-${n}`} className={cx('rounded-theme border px-3 py-2 text-sm', p.warnings.length ? 'border-warn/60' : 'border-line', child && 'ml-5')}>
+      <div key={`${p.line}-${n}`} className={cx('min-w-0 overflow-hidden rounded-theme border px-3 py-2 text-sm', p.warnings.length ? 'border-warn/60' : 'border-line', child && 'ml-4')}>
         <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
           <Badge tone={p.type === 'material' ? 'warn' : 'primary'}>{QUESTION_TYPE_LABEL[p.type]}</Badge>
           {p.num !== undefined && <span>#{p.num}</span>}
-          {p.chapterPath.length > 0 && <span>{p.chapterPath.join(' / ')}</span>}
-          {p.tags.map((t) => (
+          {p.chapterPath.length > 0 && <span className="truncate">{p.chapterPath.join(' / ')}</span>}
+          {p.tags.slice(0, 3).map((t) => (
             <span key={t}>#{t}</span>
           ))}
         </div>
-        <div className="max-h-28 overflow-hidden">
+        <div className="max-h-28 overflow-hidden break-words">
           <RichText text={p.stem} className="text-sm" />
         </div>
         {p.options.length > 0 && (
-          <div className="mt-1 grid gap-x-4 text-xs text-muted sm:grid-cols-2">
+          <div className="mt-1 grid min-w-0 gap-x-4 text-xs text-muted sm:grid-cols-2">
             {p.options.map((o, i) => (
-              <div key={i} className={cx('truncate', p.answer.includes(String(i)) && 'font-semibold text-ok')}>
+              <div key={i} className={cx('min-w-0 truncate', p.answer.includes(String(i)) && 'font-semibold text-ok')}>
                 {String.fromCharCode(65 + i)}. {o}
               </div>
             ))}

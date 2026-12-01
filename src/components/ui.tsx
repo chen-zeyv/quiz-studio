@@ -58,10 +58,10 @@ export function IconButton({ className, title, ...rest }: ButtonHTMLAttributes<H
   );
 }
 
-/** 轻量分区容器：弱化笨重边框，仅作语义聚合 */
+/** 轻量分区容器：弱化笨重边框，强制 min-w-0 防止 Grid/Flex 子项横向撑破手机屏幕 */
 export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cx('bg-surface border border-line/80 rounded-theme', className)} {...rest}>
+    <div className={cx('min-w-0 max-w-full bg-surface border border-line/80 rounded-theme', className)} {...rest}>
       {children}
     </div>
   );
