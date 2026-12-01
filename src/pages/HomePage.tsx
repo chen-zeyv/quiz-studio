@@ -20,6 +20,7 @@ import { startFilteredSession, startListSession } from '../db/sessionService';
 import { computeStudyOverview, isReviewDue } from '../core/stats';
 import { useUI } from '../store/ui';
 import { Badge, Button, EmptyState, IconButton, promptDialog, toast } from '../components/ui';
+import { ProgressAnalyticsCard } from '../components/ProgressChart';
 import { parseQuestionText } from '../core/textParser';
 import { importParsed } from '../io/convert';
 import { SAMPLE_BANK_NAME, SAMPLE_MARKDOWN } from '../data/sample';
@@ -39,7 +40,12 @@ export function HomePage() {
   const lastBackupAt = prefs.lastBackupAt;
   const banks = useLiveQuery(() => db.banks.orderBy('updatedAt').reverse().toArray(), []);
   const summary = useLiveQuery(async () => {
-    const [questions, stats, attempts] = await Promise.all([db.questions.toArray(), db.stats.toArray(), db.attempts.toArray()]);
+    const [questions, stats, attempts, sessions] = await Promise.all([
+      db.questions.toArray(),
+      db.stats.toArray(),
+      db.attempts.toArray(),
+      db.sessions.toArray(),
+    ]);
     const nowMs = Date.now();
     const m = new Map<string, { count: number; done: number; total: number; correct: number; wrong: number; due: number }>();
     for (const q of questions) {
@@ -59,6 +65,8 @@ export function HomePage() {
     }
     return {
       byBank: m,
+      attempts,
+      sessions,
       overview: computeStudyOverview(attempts, stats, nowMs),
       totalAttempts: attempts.length,
       dueStats: stats.filter((s) => isReviewDue(s, nowMs)).sort((a, b) => (a.nextReviewAt ?? 0) - (b.nextReviewAt ?? 0)),
@@ -154,6 +162,8 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {summary && <ProgressAnalyticsCard attempts={summary.attempts} sessions={summary.sessions} />}
 
       {backupDue && (
         <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-warn/25 bg-warn-soft/70 px-4 py-2.5 text-xs sm:text-sm">

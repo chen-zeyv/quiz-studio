@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { grade, normalizeFill } from './grading';
 import { DEFAULT_GRADING, type Question, type QuestionStat } from '../db/types';
 import { shouldLockOrder } from './shuffle';
-import { computeStudyOverview, deriveStats, emptyStat } from './stats';
+import { computeProgressTrend, computeStudyOverview, deriveStats, emptyStat } from './stats';
 import { appendMissing, mergeByUpdatedAt } from './merge';
 import { selectQuestions } from './session';
-import type { Attempt } from '../db/types';
+import type { Attempt, Session } from '../db/types';
 
 const q = (over: Partial<Question>): Question => ({
   id: 'q',
@@ -132,6 +132,46 @@ describe('deriveStats (wrong book state machine + SRS)', () => {
     expect(ov.todayCorrect).toBe(1);
     expect(ov.streakDays).toBe(3);
     expect(ov.dueCount).toBe(1);
+  });
+
+  it('computes progress trend (daily curve, 7-day delta, exam scores)', () => {
+    const nowMs = new Date('2026-11-30T10:00:00Z').getTime();
+    const attempts = [
+      at(nowMs - 10 * DAY, true),
+      at(nowMs - 10 * DAY + 1000, false),
+      at(nowMs - 2 * DAY, true),
+      at(nowMs - DAY, true),
+      at(nowMs - 1000, true),
+    ];
+    const exams: Session[] = [
+      {
+        id: 's1',
+        kind: 'exam',
+        status: 'finished',
+        title: '模拟卷一',
+        round: 1,
+        startedAt: nowMs - 5 * DAY,
+        finishedAt: nowMs - 5 * DAY + 3600_000,
+        result: { score: 70, fullScore: 100, correctCount: 7, wrongCount: 3, pendingCount: 0 },
+      } as Session,
+      {
+        id: 's2',
+        kind: 'exam',
+        status: 'finished',
+        title: '模拟卷一',
+        round: 2,
+        startedAt: nowMs - DAY,
+        finishedAt: nowMs - DAY + 3600_000,
+        result: { score: 90, fullScore: 100, correctCount: 9, wrongCount: 1, pendingCount: 0 },
+      } as Session,
+    ];
+    const trend = computeProgressTrend(attempts, exams, 14, nowMs);
+    expect(trend.daily.length).toBe(4);
+    expect(trend.recentAcc).toBe(100);
+    expect(trend.prevAcc).toBe(50);
+    expect(trend.accDelta).toBe(50);
+    expect(trend.exams.map((e) => e.pct)).toEqual([70, 90]);
+    expect(trend.bestExamPct).toBe(90);
   });
 });
 

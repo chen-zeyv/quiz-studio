@@ -127,7 +127,7 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
   );
 }
 
-/** 双端自适应弹窗：桌面端居中轻量淡入，移动端底部原生 Sheet 抽屉 */
+/** 双端自适应弹窗：桌面端居中，移动端默认底部抽屉；placement='top' 用于短输入弹窗，避免软键盘遮挡 */
 export function Modal({
   open,
   onClose,
@@ -135,6 +135,7 @@ export function Modal({
   children,
   footer,
   width = 560,
+  placement = 'sheet',
 }: {
   open: boolean;
   onClose: () => void;
@@ -142,7 +143,10 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  placement?: 'sheet' | 'top';
 }) {
+  const [kbOffset, setKbOffset] = useState(0);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -154,22 +158,52 @@ export function Modal({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const sync = () => {
+      const hidden = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      setKbOffset(hidden > 60 ? hidden : 0);
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+      setKbOffset(0);
+    };
+  }, [open]);
+
   if (!open) return null;
+  const isTop = placement === 'top';
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-6 backdrop-blur-[1.5px]"
+      className={cx(
+        'fixed inset-0 z-50 flex justify-center bg-black/45 backdrop-blur-[1.5px] sm:items-center sm:p-6',
+        isTop ? 'items-start px-5 pt-[12dvh] sm:pt-6' : 'items-end',
+      )}
+      style={!isTop && kbOffset > 0 ? { paddingBottom: kbOffset } : undefined}
       onMouseDown={onClose}
     >
       <div
-        className="animate-sheet-up sm:animate-modal-in pb-safe flex max-h-[88dvh] w-full flex-col rounded-t-2xl border-t border-line bg-surface shadow-xl sm:max-h-[84dvh] sm:rounded-theme sm:border"
+        className={cx(
+          'animate-modal-in flex w-full flex-col bg-surface shadow-xl sm:max-h-[84dvh] sm:rounded-theme sm:border sm:border-line',
+          isTop
+            ? 'max-h-[75dvh] rounded-2xl border border-line'
+            : 'pb-safe max-h-[86dvh] rounded-t-2xl border-t border-line',
+        )}
         style={{ maxWidth: width }}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
-        <div className="flex justify-center pt-2.5 sm:hidden">
-          <span className="h-1 w-9 rounded-full bg-line" />
-        </div>
+        {!isTop && (
+          <div className="flex justify-center pt-2.5 sm:hidden">
+            <span className="h-1 w-9 rounded-full bg-line" />
+          </div>
+        )}
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 className="text-base font-semibold">{title}</h2>
           <IconButton title="关闭 (Esc)" onClick={onClose}>
@@ -283,6 +317,7 @@ export function DialogHost() {
       onClose={() => close(req.kind === 'prompt' ? null : false)}
       title={req.title}
       width={440}
+      placement="top"
       footer={
         <>
           <Button onClick={() => close(req.kind === 'prompt' ? null : false)}>取消</Button>

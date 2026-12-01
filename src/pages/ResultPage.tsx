@@ -10,6 +10,7 @@ import { grade } from '../core/grading';
 import { useUI } from '../store/ui';
 import { QuestionView } from '../components/QuestionView';
 import { PrintModal } from '../components/PrintModal';
+import { PaperRoundsChart } from '../components/ProgressChart';
 import { Badge, Button, Card, EmptyState, IconButton, cx, toast } from '../components/ui';
 
 type Filter = 'all' | 'wrong' | 'pending' | 'unsure';
@@ -179,18 +180,28 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
       </Card>
 
       {rounds && rounds.length > 1 && (
-        <Card className="mb-6 overflow-x-auto p-5">
-          <div className="mb-3 text-sm font-semibold">各轮成绩对比</div>
-          <div className="flex gap-3">
+        <Card className="mb-6 p-5">
+          <div className="mb-3 text-sm font-semibold">各轮成绩进步曲线</div>
+          <PaperRoundsChart
+            rounds={rounds.map((r) => ({
+              id: r.session.id,
+              round: r.session.round,
+              score: r.session.result?.score ?? 0,
+              fullScore: r.session.result?.fullScore ?? result.fullScore,
+            }))}
+            currentSessionId={s.id}
+            onSelectSession={(id) => navigate({ name: 'result', sessionId: id })}
+          />
+          <div className="mt-3 flex gap-2.5 overflow-x-auto pt-1">
             {rounds.map((r) => (
               <button
                 key={r.session.id}
                 type="button"
                 onClick={() => navigate({ name: 'result', sessionId: r.session.id })}
-                className={cx('min-w-28 rounded-theme border px-4 py-2 text-left', r.session.id === s.id ? 'border-primary bg-primary-soft' : 'border-line hover:bg-surface2')}
+                className={cx('min-w-24 shrink-0 rounded-theme border px-3.5 py-2 text-left', r.session.id === s.id ? 'border-primary bg-primary-soft' : 'border-line hover:bg-surface2')}
               >
                 <div className="text-xs text-muted">第 {r.session.round} 轮</div>
-                <div className="text-lg font-bold">{r.session.result ? +r.session.result.score.toFixed(1) : '—'}</div>
+                <div className="text-base font-bold tabular-nums">{r.session.result ? +r.session.result.score.toFixed(1) : '—'}</div>
               </button>
             ))}
           </div>

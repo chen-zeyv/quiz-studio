@@ -1,4 +1,4 @@
-import type { Attempt, QuestionStat } from '../db/types';
+import type { Attempt, QuestionStat, Session } from '../db/types';
 
 const DAY_MS = 86400_000;
 
@@ -125,6 +125,117 @@ export function computeStudyOverview(attempts: Attempt[], stats: QuestionStat[],
   }
 
   return { todayCount, todayCorrect, streakDays, dueCount };
+}
+
+export interface DailyTrendPoint {
+  date: string;
+  label: string;
+  count: number;
+  correct: number;
+  accuracy: number;
+}
+
+export interface ExamTrendPoint {
+  id: string;
+  title: string;
+  dateLabel: string;
+  score: number;
+  fullScore: number;
+  pct: number;
+  round: number;
+}
+
+export interface ProgressTrend {
+  daily: DailyTrendPoint[];
+  exams: ExamTrendPoint[];
+  totalAnswered: number;
+  recentAcc: number | null;
+  prevAcc: number | null;
+  /** 近 7 天正确率相对前 7 天的变化（百分点，可正可负） */
+  accDelta: number | null;
+  bestExamPct: number | null;
+}
+
+/** 计算动态进步分析数据：按天正确率/题量曲线、模考成绩曲线与近 7 天进步对比 */
+export function computeProgressTrend(
+  attempts: Attempt[],
+  sessions: Session[],
+  days = 14,
+  nowMs = Date.now(),
+): ProgressTrend {
+  const dayKey = (ts: number) => {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const shortLabel = (ts: number) => {
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  };
+
+  const cutoff = nowMs - Math.max(1, days) * DAY_MS;
+  const recent7Start = nowMs - 7 * DAY_MS;
+  const prev7Start = nowMs - 14 * DAY_MS;
+
+  const byDay = new Map<string, { ts: number; count: number; correct: number }>();
+  let totalAnswered = 0;
+  let recentTotal = 0;
+  let recentCorrect = 0;
+  let prevTotal = 0;
+  let prevCorrect = 0;
+
+  for (const a of attempts) {
+    if (a.kind === 'memorize' || a.correct === null) continue;
+    if (a.createdAt >= cutoff) {
+      totalAnswered++;
+      const k = dayKey(a.createdAt);
+      const cur = byDay.get(k) ?? { ts: a.createdAt, count: 0, correct: 0 };
+      cur.count++;
+      if (a.correct) cur.correct++;
+      byDay.set(k, cur);
+    }
+    if (a.createdAt >= recent7Start) {
+      recentTotal++;
+      if (a.correct) recentCorrect++;
+    } else if (a.createdAt >= prev7Start) {
+      prevTotal++;
+      if (a.correct) prevCorrect++;
+    }
+  }
+
+  const daily: DailyTrendPoint[] = Array.from(byDay.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, v]) => ({
+      date,
+      label: shortLabel(v.ts),
+      count: v.count,
+      correct: v.correct,
+      accuracy: Math.round((v.correct / v.count) * 100),
+    }));
+
+  const exams: ExamTrendPoint[] = sessions
+    .filter((s) => s.kind === 'exam' && s.status === 'finished' && s.result && s.result.fullScore > 0)
+    .sort((a, b) => (a.finishedAt ?? a.startedAt) - (b.finishedAt ?? b.startedAt))
+    .slice(-20)
+    .map((s) => {
+      const ts = s.finishedAt ?? s.startedAt;
+      const pct = Math.round((s.result!.score / s.result!.fullScore) * 100);
+      return {
+        id: s.id,
+        title: s.title,
+        dateLabel: shortLabel(ts),
+        score: +s.result!.score.toFixed(1),
+        fullScore: s.result!.fullScore,
+        pct,
+        round: s.round,
+      };
+    });
+
+  const recentAcc = recentTotal > 0 ? Math.round((recentCorrect / recentTotal) * 100) : null;
+  const prevAcc = prevTotal > 0 ? Math.round((prevCorrect / prevTotal) * 100) : null;
+  const accDelta = recentAcc !== null && prevAcc !== null ? recentAcc - prevAcc : null;
+  const bestExamPct = exams.length > 0 ? Math.max(...exams.map((e) => e.pct)) : null;
+
+  return { daily, exams, totalAnswered, recentAcc, prevAcc, accDelta, bestExamPct };
 }
 
 export function emptyStat(questionId: string, bankId: string): QuestionStat {
