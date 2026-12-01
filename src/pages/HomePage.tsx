@@ -227,9 +227,8 @@ export function HomePage() {
       {banks && banks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line bg-surface p-6">
           <EmptyState
-            icon={<BookMarked size={40} className="text-muted/70" />}
+            icon={<BookMarked size={36} className="text-muted/70" />}
             title="还没有题库"
-            desc="直接拖入 Word / PDF / Excel 试卷自动切题，或先创建示例题库体验完整功能。"
             action={
               <div className="flex flex-wrap justify-center gap-2 pt-1">
                 <Button

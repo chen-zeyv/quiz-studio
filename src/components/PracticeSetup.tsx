@@ -9,10 +9,10 @@ import { useUI } from '../store/ui';
 import { flattenChapters } from './chapterUtils';
 import { Button, Field, Input, Modal, Select, Toggle, cx, toast } from './ui';
 
-const KINDS: { kind: SessionKind; label: string; desc: string }[] = [
-  { kind: 'practice', label: '练习模式', desc: '逐题作答，提交后立即判分并显示解析' },
-  { kind: 'memorize', label: '背题模式', desc: '直接显示答案与解析，适合考前速览' },
-  { kind: 'exam', label: '模拟考试', desc: '随机组卷、计时，交卷后统一批改' },
+const KINDS: { kind: SessionKind; label: string }[] = [
+  { kind: 'practice', label: '练习' },
+  { kind: 'memorize', label: '背题' },
+  { kind: 'exam', label: '模考' },
 ];
 
 const TYPES: QuestionType[] = ['single', 'multiple', 'judge', 'fill', 'subjective'];
@@ -104,8 +104,8 @@ export function PracticeSetup({
         </>
       }
     >
-      <div className="space-y-5">
-        <div className="grid gap-2 sm:grid-cols-3">
+      <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-1.5 rounded-theme bg-surface2 p-1">
           {KINDS.map((k) => (
             <button
               key={k.kind}
@@ -117,16 +117,18 @@ export function PracticeSetup({
                   if (!limit) setLimit(50);
                 }
               }}
-              className={cx('rounded-theme border p-3 text-left transition', kind === k.kind ? 'border-primary bg-primary-soft' : 'border-line hover:bg-surface2')}
+              className={cx(
+                'rounded-theme py-2 text-sm font-medium transition-colors',
+                kind === k.kind ? 'bg-surface text-primary shadow-2xs' : 'text-muted hover:text-fg',
+              )}
             >
-              <div className={cx('text-sm font-semibold', kind === k.kind && 'text-primary')}>{k.label}</div>
-              <div className="mt-1 text-xs text-muted">{k.desc}</div>
+              {k.label}
             </button>
           ))}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="范围（章节）">
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <Field label="章节">
             <Select value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
               <option value="">全部章节</option>
               <option value="__none__">未分类</option>
@@ -137,7 +139,7 @@ export function PracticeSetup({
               ))}
             </Select>
           </Field>
-          <Field label="出题顺序">
+          <Field label="顺序">
             <Select value={order} onChange={(e) => setOrder(e.target.value as PracticeOrder)}>
               {(Object.keys(ORDER_LABEL) as PracticeOrder[]).map((o) => (
                 <option key={o} value={o}>
@@ -146,17 +148,17 @@ export function PracticeSetup({
               ))}
             </Select>
           </Field>
-          <Field label="题量" hint="0 表示全部">
+          <Field label="题量（0 = 全部）">
             <Input type="number" min={0} value={limit} onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))} />
           </Field>
           {kind === 'exam' && (
-            <Field label="考试时长（分钟）" hint="0 表示不计时">
+            <Field label="时长（分钟，0 = 不计时）">
               <Input type="number" min={0} value={duration} onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))} />
             </Field>
           )}
         </div>
 
-        <Field label="题型（不选=全部）">
+        <Field label="题型">
           <div className="flex flex-wrap gap-1.5">
             {TYPES.map((t) => (
               <button
@@ -172,7 +174,7 @@ export function PracticeSetup({
         </Field>
 
         {allTags.length > 0 && (
-          <Field label="标签（任一命中，不选=全部）">
+          <Field label="标签">
             <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
               {allTags.map((t) => (
                 <button
@@ -189,12 +191,7 @@ export function PracticeSetup({
         )}
 
         {kind !== 'memorize' && (
-          <Toggle
-            checked={prefs.shuffleOptions}
-            onChange={(v) => setPrefs({ shuffleOptions: v })}
-            label="防背位置：随机打乱选项"
-            hint="含“以上都对 / A和B”等选项的题目会自动保持原顺序"
-          />
+          <Toggle checked={prefs.shuffleOptions} onChange={(v) => setPrefs({ shuffleOptions: v })} label="随机打乱选项" />
         )}
       </div>
     </Modal>

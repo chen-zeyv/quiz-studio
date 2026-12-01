@@ -95,9 +95,8 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
       ) : list.length === 0 ? (
         <div className="rounded-theme bg-bg/60">
           <EmptyState
-            icon={kind === 'wrong' ? <CircleAlert size={36} /> : <Star size={36} />}
-            title={kind === 'wrong' ? '错题本是空的' : '还没有收藏的题目'}
-            desc={kind === 'wrong' ? '去刷题吧，答错的题会自动出现在这里。' : '刷题时按 S 或点击星标即可收藏。'}
+            icon={kind === 'wrong' ? <CircleAlert size={34} /> : <Star size={34} />}
+            title={kind === 'wrong' ? '暂无错题' : '暂无收藏'}
           />
         </div>
       ) : (

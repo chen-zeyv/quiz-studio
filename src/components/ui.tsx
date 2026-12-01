@@ -28,8 +28,8 @@ export function Button({
     <button
       type="button"
       className={cx(
-        'inline-flex items-center justify-center rounded-theme font-medium transition-all duration-150 ease-out select-none whitespace-nowrap',
-        'active:scale-[0.97] disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-primary',
+        'inline-flex items-center justify-center rounded-theme font-medium transition-colors duration-150 select-none whitespace-nowrap',
+        'active:opacity-80 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-primary',
         v[variant],
         s,
         className,
@@ -49,7 +49,7 @@ export function IconButton({ className, title, ...rest }: ButtonHTMLAttributes<H
       title={title}
       aria-label={title}
       className={cx(
-        'inline-flex h-8 w-8 items-center justify-center rounded-theme text-muted hover:bg-surface2 hover:text-fg transition duration-150 active:scale-[0.95]',
+        'inline-flex h-8 w-8 items-center justify-center rounded-theme text-muted hover:bg-surface2 hover:text-fg transition-colors duration-150 active:opacity-75',
         'disabled:opacity-40 disabled:pointer-events-none',
         className,
       )}

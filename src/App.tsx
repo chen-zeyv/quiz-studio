@@ -133,12 +133,12 @@ function MobileTabBar() {
             type="button"
             onClick={() => navigate(n.route)}
             className={cx(
-              'relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] transition active:scale-90',
-              active ? 'font-bold text-primary' : 'text-muted',
+              'relative flex min-h-[54px] flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px]',
+              active ? 'font-semibold text-primary' : 'text-muted',
             )}
           >
-            {active && <span className="animate-indicator-x absolute top-0 h-[3px] w-8 rounded-b-full bg-primary" />}
-            <span className={cx('relative transition-transform duration-200', active && 'animate-pop')}>
+            {active && <span className="absolute top-0 h-[2.5px] w-8 rounded-b-full bg-primary" />}
+            <span className="relative">
               <Icon size={20} strokeWidth={active ? 2.3 : 1.8} />
               {n.route.name === 'wrong' && wrongCount > 0 && (
                 <span className="absolute -right-2.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-bad px-1 text-[10px] font-bold text-white tabular-nums">
@@ -219,12 +219,12 @@ export function App() {
   }
 
   return (
-    <div className="pt-safe flex h-full flex-col bg-bg md:flex-row md:pt-0">
+    <div className="pt-safe flex h-full w-full flex-col overflow-hidden bg-bg md:flex-row md:pt-0">
       {!hideDesktopRail && <DesktopRail isDark={isDark} onOpenSearch={() => setSearchOpen(true)} />}
-      <main className="min-w-0 flex-1 overflow-y-auto bg-bg">
+      <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-bg">
         <ErrorBoundary onResetHome={() => navigate({ name: 'home' })}>
           <Suspense fallback={<PageFallback />}>
-            <div key={route.name} className="animate-page-in h-full">
+            <div key={route.name} className="h-full">
               {page}
             </div>
           </Suspense>

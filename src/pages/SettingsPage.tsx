@@ -9,10 +9,10 @@ import { ShortcutHelp } from './SessionPage';
 import { isOfflineReady } from '../pwa';
 import { Badge, Button, Card, Field, Select, Toggle, confirmDialog, cx, toast } from '../components/ui';
 
-const THEMES: { id: ThemeName; name: string; desc: string; swatch: [string, string, string] }[] = [
-  { id: 'modern', name: '极简现代效率风', desc: '留白克制、卡片边界清晰', swatch: ['#f7f7f8', '#ffffff', '#4f46e5'] },
-  { id: 'paper', name: '护眼纸质阅读风', desc: '柔和暖米黄底色、衬线阅读排版', swatch: ['#f3ecd9', '#fbf6e9', '#8a5a2b'] },
-  { id: 'exam', name: '拟真考场专业风', desc: '紧凑信息密度、偏严肃机考风格', swatch: ['#e9eef4', '#ffffff', '#1d4ed8'] },
+const THEMES: { id: ThemeName; name: string; swatch: [string, string, string] }[] = [
+  { id: 'modern', name: '现代灰', swatch: ['#f5f6f8', '#ffffff', '#3b5bdb'] },
+  { id: 'paper', name: '护眼纸', swatch: ['#f1ead9', '#faf6eb', '#8a5a2b'] },
+  { id: 'exam', name: '考场蓝', swatch: ['#edf1f6', '#ffffff', '#2563eb'] },
 ];
 
 const COLOR_MODES: { id: ColorMode; label: string; icon: typeof Sun }[] = [
@@ -127,7 +127,6 @@ export function SettingsPage() {
                 ))}
               </div>
               <div className="text-sm font-semibold">{t.name}</div>
-              <div className="mt-0.5 text-xs text-muted">{t.desc}</div>
             </button>
           ))}
         </div>
@@ -235,26 +234,14 @@ export function SettingsPage() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-theme bg-bg/70 px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2 text-muted">
-            <span>离线运行：</span>
-            {offlineReady ? <Badge tone="ok">已就绪（断网可用）</Badge> : <Badge>首次访问或开发模式</Badge>}
-            <span>· 防清理保护：</span>
-            {persisted === true ? (
-              <Badge tone="ok">已开启持久化保护</Badge>
-            ) : persisted === false ? (
-              <Badge tone="warn">标准缓存（可能随系统清理）</Badge>
-            ) : (
-              <Badge>浏览器未提供状态</Badge>
-            )}
-            {quota && (
-              <span className="tabular-nums">
-                · 已用 {fmtBytes(quota.usage)}
-                {quota.quota > 0 && ` / ${fmtBytes(quota.quota)}`}
-              </span>
-            )}
+            {offlineReady && <Badge tone="ok">离线可用</Badge>}
+            {persisted === true && <Badge tone="ok">持久化保护</Badge>}
+            {persisted === false && <Badge tone="warn">标准缓存</Badge>}
+            {quota && <span className="tabular-nums">已用 {fmtBytes(quota.usage)}</span>}
           </div>
           {persisted === false && (
             <Button size="sm" variant="soft" icon={<ShieldCheck size={14} />} onClick={requestPersist}>
-              申请持久化保护
+              开启保护
             </Button>
           )}
         </div>

@@ -411,8 +411,7 @@ export function BankPage({ bankId }: { bankId: string }) {
               {filtered.length === 0 ? (
                 <EmptyState
                   icon={<ListChecks size={36} />}
-                  title={questions.length ? '没有符合条件的题目' : '题库还是空的'}
-                  desc={questions.length ? '调整筛选条件试试' : '可以手动新建题目，或从 Excel / Markdown / 粘贴文本批量导入。'}
+                  title={questions.length ? '没有匹配题目' : '题库为空'}
                   action={
                     !questions.length && (
                       <div className="flex gap-2">
@@ -546,7 +545,6 @@ export function BankPage({ bankId }: { bankId: string }) {
             setChapter('');
             setTab('questions');
           }}
-          onOpenWorkbench={() => navigate({ name: 'io', bankId })}
         />
       ) : (
         <PapersTab
@@ -702,7 +700,6 @@ function FilesTab({
   questions,
   onPractice,
   onFilterQuestions,
-  onOpenWorkbench,
 }: {
   bankId: string;
   bankName: string;
@@ -710,7 +707,6 @@ function FilesTab({
   questions: Question[];
   onPractice: (sf: SourceFile, kind: SessionKind) => void;
   onFilterQuestions: (sf: SourceFile) => void;
-  onOpenWorkbench: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
@@ -778,21 +774,9 @@ function FilesTab({
           </>
         ) : (
           <>
-            <FileUp size={26} className="text-muted" />
-            <div className="text-sm font-medium">拖入或点击多选文件，直接追加到本题库（按文件名自动建章节）</div>
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-muted">
-              <span>支持 Word (.docx) · PDF (.pdf) · Excel/CSV · Markdown · TXT · JSON</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenWorkbench();
-                }}
-              >
-                需要预览/微调文本？打开导入工作台 →
-              </Button>
-            </div>
+            <FileUp size={24} className="text-muted" />
+            <div className="text-sm font-medium">选择或拖入文件追加</div>
+            <div className="text-xs text-muted">Word · PDF · Excel · Markdown</div>
           </>
         )}
         <input
@@ -809,11 +793,7 @@ function FilesTab({
       </div>
 
       {files.length === 0 ? (
-        <EmptyState
-          icon={<FolderOpen size={36} />}
-          title="本题库尚未关联导入文件"
-          desc="一个题库可以存放任意多个 Word、PDF、Excel 或 Markdown 文件。把多个章节或历年真题文件拖进上方区域即可自动归类管理。"
-        />
+        <EmptyState icon={<FolderOpen size={34} />} title="暂无来源文件" />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {files.map((sf) => {
@@ -977,11 +957,7 @@ function KnowledgeTab({
       </div>
 
       {sorted.length === 0 ? (
-        <EmptyState
-          icon={<BarChart3 size={36} />}
-          title={points.length ? '没有匹配的考点' : '暂无考点数据'}
-          desc={points.length ? '换个关键词试试' : '导入带有【考点】的结构化解析题库，或为题目添加标签后，这里会自动生成考点掌握热力诊断。'}
-        />
+        <EmptyState icon={<BarChart3 size={34} />} title={points.length ? '没有匹配考点' : '暂无考点数据'} />
       ) : (
         <div className="divide-y divide-line overflow-hidden rounded-theme border border-line/80 bg-surface">
           {sorted.map((p) => {
@@ -1045,12 +1021,7 @@ function PapersTab({
 }) {
   if (!papers.length) {
     return (
-      <EmptyState
-        icon={<FileStack size={36} />}
-        title="还没有套卷"
-        desc="在“题目”列表中勾选题目后点击“组成套卷”，即可把同一题池的题目编排成真题套卷。按章节刷题与整卷模考共享同一份错题与统计。"
-        action={<Button onClick={onCreate}>去选题</Button>}
-      />
+      <EmptyState icon={<FileStack size={34} />} title="暂无套卷" action={<Button onClick={onCreate}>去选题</Button>} />
     );
   }
   return (

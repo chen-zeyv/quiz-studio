@@ -149,9 +149,14 @@
 html,
 body,
 #root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
   height: 100%;
   height: 100dvh;
-  overscroll-behavior-y: none;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 body {
   background: var(--bg);
@@ -346,75 +351,33 @@ body {
   100% { box-shadow: 0 0 0 10px rgba(18, 145, 92, 0); }
 }
 
-.animate-page-in {
-  animation: pageIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-modal-in {
-  animation: modalIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-sheet-up {
-  animation: sheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-slide-next {
-  animation: slideNext 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-slide-prev {
-  animation: slidePrev 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-expand-in {
-  animation: expandIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-pop {
-  animation: popSoft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-shake-x {
-  animation: shakeGentle 280ms ease-in-out both;
-}
-.animate-toast-in {
-  animation: toastIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-stagger {
-  animation: staggerUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: calc(var(--stagger-i, 0) * 34ms);
-}
-.animate-option-in {
-  animation: optionIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: calc(var(--opt-i, 0) * 28ms);
-}
-.animate-select-pulse {
-  animation: selectPulse 380ms ease-out;
-}
-.animate-star-pop {
-  animation: starPop 340ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.animate-panel-in {
-  animation: panelInRight 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-indicator-y {
-  animation: indicatorY 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.animate-indicator-x {
-  animation: indicatorX 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes confettiBurst {
-  0% {
-    opacity: 1;
-    transform: translate(0, 0) scale(0.4) rotate(0deg);
-  }
-  70% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(var(--cx, 0px), var(--cy, -40px)) scale(1) rotate(var(--cr, 180deg));
-  }
+@keyframes fadeOnly {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-.animate-ok-glow {
-  animation: okGlow 480ms ease-out;
-}
+/* 稳重零位移交互：彻底禁用滑动/弹跳/缩放漂浮动画，仅保留极轻淡入 */
+.animate-page-in,
+.animate-slide-next,
+.animate-slide-prev,
+.animate-stagger,
+.animate-option-in,
+.animate-pop,
+.animate-shake-x,
+.animate-select-pulse,
+.animate-star-pop,
+.animate-ok-glow,
+.animate-indicator-y,
+.animate-indicator-x,
 .animate-confetti {
-  animation: confettiBurst 950ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: none;
+}
+.animate-modal-in,
+.animate-sheet-up,
+.animate-expand-in,
+.animate-toast-in,
+.animate-panel-in {
+  animation: fadeOnly 120ms ease-out both;
 }
 
 .reduce-motion *,

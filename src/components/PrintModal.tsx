@@ -145,13 +145,8 @@ export function PrintModal({
       >
         <div className="space-y-4">
           <div className="grid gap-2 rounded-theme border border-line bg-bg/60 p-3.5 sm:grid-cols-2">
-            <Toggle checked={showAnswer} onChange={setShowAnswer} label="显示答案与解析" hint="关闭可输出空白练习卷" />
-            <Toggle
-              checked={cramOnly}
-              onChange={setCramOnly}
-              label="仅保留考点、口诀与易错点"
-              hint="适合结构化解析题库的考前精简打印"
-            />
+            <Toggle checked={showAnswer} onChange={setShowAnswer} label="显示答案与解析" />
+            <Toggle checked={cramOnly} onChange={setCramOnly} label="仅考点与口诀" />
           </div>
 
           <div className="max-h-[55vh] overflow-y-auto rounded-theme border border-line bg-surface p-5">

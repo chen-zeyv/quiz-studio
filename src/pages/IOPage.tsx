@@ -391,18 +391,9 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                   </>
                 ) : (
                   <>
-                    <FileUp size={30} className="text-muted" />
-                    <div className="text-sm font-medium">
-                      {entries.length ? '继续点击或拖入更多文件（可多选）' : '点击选择或一次拖入多个文件'}
-                    </div>
-                    <div className="flex flex-wrap justify-center gap-1.5 text-[11px]">
-                      <Badge tone="primary">Word .docx（含内嵌图）</Badge>
-                      <Badge tone="bad">PDF .pdf</Badge>
-                      <Badge tone="ok">Excel .xlsx/.xls/.csv</Badge>
-                      <Badge>Markdown / TXT</Badge>
-                      <Badge>JSON</Badge>
-                      <Badge tone="warn">迁移包 .qbank.zip</Badge>
-                    </div>
+                    <FileUp size={28} className="text-muted" />
+                    <div className="text-sm font-medium">{entries.length ? '继续添加文件' : '选择或拖入文件'}</div>
+                    <div className="text-xs text-muted">Word · PDF · Excel · Markdown · .qbank.zip</div>
                   </>
                 )}
               </div>
@@ -605,12 +596,10 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
 
               <div className="flex items-center justify-between border-t border-line pt-4">
                 <span className="text-xs text-muted">
-                  {selectedEntries.length
-                    ? `将导入 ${selectedEntries.length} 个文件${selectedQuestionCount ? `（${selectedQuestionCount} 道题）` : ''}${selectedQbankCount ? `，合并 ${selectedQbankCount} 个迁移包` : ''}`
-                    : '请先选择至少一个文件'}
+                  {selectedEntries.length ? `已选 ${selectedEntries.length} 个文件${selectedQuestionCount ? ` · ${selectedQuestionCount} 题` : ''}${selectedQbankCount ? ` · ${selectedQbankCount} 包` : ''}` : ''}
                 </span>
                 <Button variant="primary" icon={<CheckCircle2 size={16} />} onClick={doImportFiles} disabled={!selectedEntries.length || busy}>
-                  开始导入（{selectedEntries.length} 个文件）
+                  导入{selectedEntries.length ? `（${selectedEntries.length}）` : ''}
                 </Button>
               </div>
             </div>
@@ -723,7 +712,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                 </label>
               ))}
             </div>
-            <Toggle checked={withProgress} onChange={setWithProgress} label="包含学习进度" hint="作答记录、错题本、收藏与笔记、模考成绩" />
+            <Toggle checked={withProgress} onChange={setWithProgress} label="包含学习进度" />
             <div className="mt-4 space-y-2">
               <Button variant="primary" className="w-full" icon={<Archive size={16} />} onClick={() => doExport('zip')} disabled={busy || !exportIds.size}>
                 导出迁移包 .qbank.zip
