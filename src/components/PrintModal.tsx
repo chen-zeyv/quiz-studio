@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import { QUESTION_TYPE_LABEL, type Question } from '../db/types';
 import { parseAnalysisSections } from '../core/analysis';
+import { triggerFeedback } from '../core/feedback';
+import { downloadBlob } from '../io/qbank';
 import { RichText } from './RichText';
-import { Badge, Button, Modal, Toggle } from './ui';
+import { Badge, Button, Modal, Toggle, cx, toast } from './ui';
+
+type AnswerLayout = 'inline' | 'end' | 'none';
 
 function formatAnswerText(q: Question): string {
   if (q.type === 'single' || q.type === 'multiple') {
@@ -22,6 +26,49 @@ function formatAnswerText(q: Question): string {
   return q.answer[0] ?? '—';
 }
 
+function buildPrintableMarkdown(
+  title: string,
+  questions: Question[],
+  parents: Map<string, Question> | undefined,
+  answerLayout: AnswerLayout,
+  cramOnly: boolean,
+): string {
+  const lines: string[] = [`# ${title}`, '', `> 共 ${questions.length} 题 · 生成于 ${new Date().toLocaleDateString()}`, ''];
+  const endAnswers: string[] = [];
+
+  questions.forEach((q, idx) => {
+    const parent = q.parentId ? parents?.get(q.parentId) : undefined;
+    const prevParentId = idx > 0 ? questions[idx - 1].parentId : undefined;
+    if (parent && parent.id !== prevParentId) {
+      lines.push(`> **【共用材料】** ${parent.stem.trim()}`, '');
+    }
+    lines.push(`${idx + 1}. [${QUESTION_TYPE_LABEL[q.type]}] ${q.stem.trim()}`);
+    if (q.options.length > 0) {
+      q.options.forEach((o, oi) => lines.push(`   ${String.fromCharCode(65 + oi)}. ${o.text.trim()}`));
+    }
+    const ans = formatAnswerText(q);
+    const parsed = q.analysis ? parseAnalysisSections(q.analysis) : null;
+    const cramSections = parsed?.sections.filter((s) => s.kind === 'mnemonic' || s.kind === 'pitfall' || s.kind === 'term') ?? [];
+    const analysisStr =
+      cramOnly && cramSections.length > 0
+        ? cramSections.map((s) => `【${s.title}】${s.text}`).join('；')
+        : q.analysis.trim();
+
+    if (answerLayout === 'inline') {
+      lines.push(`   - **答案**：${ans}`);
+      if (analysisStr) lines.push(`   - **解析**：${analysisStr}`);
+    } else if (answerLayout === 'end') {
+      endAnswers.push(`${idx + 1}. **${ans}**${analysisStr ? ` — ${analysisStr}` : ''}`);
+    }
+    lines.push('');
+  });
+
+  if (answerLayout === 'end' && endAnswers.length > 0) {
+    lines.push('---', '', '## 参考答案与解析', '', ...endAnswers, '');
+  }
+  return lines.join('\n');
+}
+
 export function PrintModal({
   open,
   onClose,
@@ -35,8 +82,9 @@ export function PrintModal({
   questions: Question[];
   parents?: Map<string, Question>;
 }) {
-  const [showAnswer, setShowAnswer] = useState(true);
+  const [answerLayout, setAnswerLayout] = useState<AnswerLayout>('inline');
   const [cramOnly, setCramOnly] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -45,14 +93,39 @@ export function PrintModal({
   }, [open]);
 
   const printableQuestions = questions.filter((q) => q.type !== 'material');
+  const layoutLabel =
+    answerLayout === 'none'
+      ? '空白刷题卷'
+      : answerLayout === 'end'
+        ? cramOnly
+          ? '卷尾附口诀速背答案'
+          : '卷尾附参考答案与解析'
+        : cramOnly
+          ? '口诀与易错点速背版'
+          : '含答案与完整解析';
+
+  const exportMarkdownSheet = async () => {
+    setExporting(true);
+    try {
+      const md = buildPrintableMarkdown(title, printableQuestions, parents, answerLayout, cramOnly);
+      const safe = (title || '刷题试卷').replace(/[\\/:*?"<>|]/g, '_');
+      const msg = await downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), `${safe}.md`);
+      triggerFeedback('ok');
+      toast(msg, 'ok');
+    } catch (e) {
+      triggerFeedback('bad');
+      toast('导出失败：' + (e as Error).message, 'bad');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const sheetContent = (
     <div className="space-y-4 text-sm text-fg">
       <div className="border-b border-line pb-3">
         <div className="text-lg font-bold">{title}</div>
         <div className="mt-1 text-xs text-muted">
-          共 {printableQuestions.length} 题 · {showAnswer ? (cramOnly ? '口诀与易错点速背版' : '含答案与完整解析') : '空白刷题卷'} · 生成于{' '}
-          {new Date().toLocaleDateString()}
+          共 {printableQuestions.length} 题 · {layoutLabel} · 生成于 {new Date().toLocaleDateString()}
         </div>
       </div>
 
@@ -101,7 +174,7 @@ export function PrintModal({
                 </div>
               )}
 
-              {showAnswer && (
+              {answerLayout === 'inline' && (
                 <div className="mt-2 rounded-lg bg-bg/70 px-3.5 py-2.5 pl-5 text-xs">
                   <div className="font-semibold text-ok">参考答案：{formatAnswerText(q)}</div>
                   {q.analysis && (
@@ -124,6 +197,39 @@ export function PrintModal({
           );
         })}
       </div>
+
+      {answerLayout === 'end' && printableQuestions.length > 0 && (
+        <div className="mt-6 border-t-2 border-line pt-5">
+          <div className="mb-3 text-base font-bold">参考答案与解析</div>
+          <div className="space-y-2.5 text-xs">
+            {printableQuestions.map((q, idx) => {
+              const parsed = q.analysis ? parseAnalysisSections(q.analysis) : null;
+              const cramSections = parsed?.sections.filter((s) => s.kind === 'mnemonic' || s.kind === 'pitfall' || s.kind === 'term') ?? [];
+              return (
+                <div key={`ans-${q.id}`} className="print-question rounded-lg bg-bg/60 px-3.5 py-2.5">
+                  <div className="font-semibold text-ok tabular-nums">
+                    {idx + 1}. {formatAnswerText(q)}
+                  </div>
+                  {q.analysis && (
+                    <div className="mt-1 space-y-0.5 text-fg">
+                      {cramOnly && cramSections.length > 0 ? (
+                        cramSections.map((sec, si) => (
+                          <div key={si}>
+                            <span className="font-semibold text-primary">【{sec.title}】</span>
+                            <span>{sec.text}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <RichText text={q.analysis} />
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -132,24 +238,53 @@ export function PrintModal({
       <Modal
         open={open}
         onClose={onClose}
-        title="打印 / 另存为 PDF"
+        title="打印 / 导出试卷"
         width={760}
         footer={
           <>
             <Button onClick={onClose}>关闭</Button>
+            <Button icon={<Download size={15} />} disabled={!printableQuestions.length || exporting} onClick={exportMarkdownSheet}>
+              导出 Markdown
+            </Button>
             <Button variant="primary" icon={<Printer size={15} />} disabled={!printableQuestions.length} onClick={() => window.print()}>
-              打印 / 另存为 PDF
+              打印 / PDF
             </Button>
           </>
         }
       >
         <div className="space-y-4">
-          <div className="grid gap-2 rounded-theme border border-line bg-bg/60 p-3.5 sm:grid-cols-2">
-            <Toggle checked={showAnswer} onChange={setShowAnswer} label="显示答案与解析" />
-            <Toggle checked={cramOnly} onChange={setCramOnly} label="仅考点与口诀" />
+          <div className="space-y-3 rounded-theme border border-line bg-bg/60 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted">答案排布</span>
+              <div className="flex gap-1 rounded-theme bg-surface2 p-0.5 text-xs">
+                {(
+                  [
+                    ['inline', '紧跟每题'],
+                    ['end', '集中附卷尾'],
+                    ['none', '空白刷题卷'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => {
+                      triggerFeedback('tap');
+                      setAnswerLayout(k);
+                    }}
+                    className={cx(
+                      'rounded-md px-2.5 py-1 transition-colors',
+                      answerLayout === k ? 'bg-surface font-medium text-fg shadow-2xs' : 'text-muted hover:text-fg',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {answerLayout !== 'none' && <Toggle checked={cramOnly} onChange={setCramOnly} label="仅显示考点、口诀与易错点" />}
           </div>
 
-          <div className="max-h-[55vh] overflow-y-auto rounded-theme border border-line bg-surface p-5">
+          <div className="max-h-[52vh] overflow-y-auto rounded-theme border border-line bg-surface p-5">
             {printableQuestions.length === 0 ? (
               <div className="py-10 text-center text-sm text-muted">当前没有可打印的题目</div>
             ) : (

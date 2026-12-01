@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Ban, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp, RotateCcw, Sparkles, X } from 'lucide-react';
-import { QUESTION_TYPE_LABEL, type Option, type Question, type SelfGrade } from '../db/types';
+import { DEFAULT_GRADING, QUESTION_TYPE_LABEL, type GradingRules, type Option, type Question, type SelfGrade } from '../db/types';
 import { letterOf } from '../core/shuffle';
-import { blankAlternatives } from '../core/grading';
+import { blankAlternatives, normalizeFill } from '../core/grading';
 import { parseAnalysisSections, SECTION_ORDER, type AnalysisSection } from '../core/analysis';
 import { triggerFeedback } from '../core/feedback';
 import { RichText } from './RichText';
@@ -33,6 +33,7 @@ export interface QuestionViewProps {
   onToggleEliminate?: (optionId: string) => void;
   selfGrade?: SelfGrade | null;
   onSelfGrade?: (g: SelfGrade) => void;
+  gradingRules?: GradingRules;
   index?: number;
   fontSize?: number;
 }
@@ -80,6 +81,7 @@ export function QuestionView({
   onToggleEliminate,
   selfGrade,
   onSelfGrade,
+  gradingRules = DEFAULT_GRADING,
   index,
   fontSize = 16,
 }: QuestionViewProps) {
@@ -286,8 +288,11 @@ export function QuestionView({
         <div className="space-y-2.5">
           {q.answer.map((ans, i) => {
             const alts = blankAlternatives(ans);
-            const userVal = (response[i] ?? '').trim().toLowerCase();
-            const blankOk = reveal && userVal !== '' && alts.some((a) => a.trim().toLowerCase() === userVal);
+            const normUser = normalizeFill(response[i] ?? '', gradingRules);
+            const candidatePool = gradingRules.fillOrderless
+              ? q.answer.flatMap((a) => blankAlternatives(a).map((x) => normalizeFill(x, gradingRules)))
+              : alts.map((x) => normalizeFill(x, gradingRules));
+            const blankOk = reveal && normUser !== '' && candidatePool.includes(normUser);
             return (
               <div key={i} className="space-y-1">
                 <div className="flex items-center gap-2">

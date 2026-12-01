@@ -298,6 +298,7 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
                 index={i}
                 selfGrade={s.selfGrades[id] ?? null}
                 onSelfGrade={isExam && q.type === 'subjective' ? (gg) => onSelfGrade(id, gg) : undefined}
+                gradingRules={rules}
                 fontSize={prefs.fontSize}
               />
             </Card>

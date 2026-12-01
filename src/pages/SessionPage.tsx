@@ -53,6 +53,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
   const [autoNextPending, setAutoNextPending] = useState(false);
   const [graduatedQid, setGraduatedQid] = useState<string | null>(null);
+  const [cardFilter, setCardFilter] = useState<'all' | 'todo' | 'flagged'>('all');
 
   const sRef = useRef<Session | null>(null);
   sRef.current = s;
@@ -61,6 +62,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const enterAt = useRef(Date.now());
   const autoNextTimer = useRef<number | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   const clearAutoNext = useCallback(() => {
     if (autoNextTimer.current !== null) {
@@ -171,7 +173,10 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     (i: number) => {
       clearAutoNext();
       const curIdx = sRef.current?.current ?? 0;
-      if (i !== curIdx) setSlideDir(i < curIdx ? 'prev' : 'next');
+      if (i !== curIdx) {
+        setSlideDir(i < curIdx ? 'prev' : 'next');
+        scrollAreaRef.current?.scrollTo({ top: 0 });
+      }
       update((cur) => {
         const next = Math.max(0, Math.min(cur.questionIds.length - 1, i));
         if (next === cur.current) return cur;
@@ -625,7 +630,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
             }
           }}
         >
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={scrollAreaRef} className="min-h-0 flex-1 overflow-y-auto">
           {paused ? (
             <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-warn-soft text-warn">
@@ -673,6 +678,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                 }
                 selfGrade={s.selfGrades[qid] ?? null}
                 onSelfGrade={!isMemorize && !isExam ? onSelfGrade : undefined}
+                gradingRules={rules}
                 index={idx}
                 fontSize={prefs.fontSize}
               />
@@ -846,9 +852,30 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                   </div>
                 </div>
               )}
+              <div className="mb-3 flex gap-1 rounded-theme bg-surface2 p-0.5 text-[11px]">
+                {([
+                  ['all', '全部'],
+                  ['todo', '未答'],
+                  ['flagged', isExam ? '存疑' : '错/疑'],
+                ] as const).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setCardFilter(k)}
+                    className={cx(
+                      'flex-1 rounded-md py-1 font-medium transition-colors',
+                      cardFilter === k ? 'bg-surface text-fg shadow-2xs' : 'text-muted hover:text-fg',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             <div className="grid grid-cols-6 gap-2 lg:grid-cols-5 lg:gap-1.5">
               {s.questionIds.map((id, i) => {
                 const st = statusOf(id);
+                if (cardFilter === 'todo' && st !== 'none') return null;
+                if (cardFilter === 'flagged' && st !== 'bad' && st !== 'partial' && !s.unsure[id]) return null;
                 return (
                   <button
                     key={id}
