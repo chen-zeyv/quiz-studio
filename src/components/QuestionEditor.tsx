@@ -149,7 +149,6 @@ export function QuestionEditor({
       title={questionId ? `编辑题目 · v${q.version}` : '新建题目'}
       footer={
         <>
-          <span className="mr-auto self-center text-xs text-muted">修改会递增版本号，历史作答保留当时的题面快照</span>
           <Button onClick={onClose}>取消</Button>
           {!questionId && <Button onClick={() => save(true)}>保存并继续</Button>}
           <Button variant="primary" onClick={() => save(false)}>
@@ -310,12 +309,11 @@ export function QuestionEditor({
         {q.type !== 'material' && (
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium text-fg">解析（可选）</span>
+              <span className="text-sm font-medium text-fg">解析</span>
               <Button size="sm" variant="ghost" onClick={insertAnalysisTemplate}>
-                插入结构模板
+                插入模板
               </Button>
             </div>
-            <div className="text-xs text-muted">支持【考点】【口诀】【易错点】【举一反三】，答题页会分块展示</div>
             <MarkdownField value={q.analysis} onChange={(analysis) => update({ analysis })} rows={3} />
           </div>
         )}
@@ -331,7 +329,7 @@ export function QuestionEditor({
               ))}
             </Select>
           </Field>
-          <Field label="标签" hint="逗号分隔">
+          <Field label="标签（逗号分隔）">
             <Input value={tagText} onChange={(e) => setTagText(e.target.value)} placeholder="高频, 2024真题" />
           </Field>
           <Field label={`难度：${'★'.repeat(q.difficulty)}${'☆'.repeat(5 - q.difficulty)}`}>
@@ -347,7 +345,6 @@ export function QuestionEditor({
               update({ allowShuffle: v });
             }}
             label="允许选项乱序"
-            hint="开启“防背位置”时会随机打乱选项。含“以上都对 / A和B”类选项的题目应关闭。"
           />
         )}
       </div>

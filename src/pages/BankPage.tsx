@@ -236,9 +236,9 @@ export function BankPage({ bankId }: { bankId: string }) {
           {(
             [
               ['questions', '题目', ListChecks],
-              ['knowledge', '考点诊断与速背', BarChart3],
-              ['files', `来源文件 (${data.sourceFiles.length})`, FolderOpen],
-              ['papers', `真题套卷 (${data.papers.length})`, FileStack],
+              ['knowledge', '考点', BarChart3],
+              ['files', `文件 (${data.sourceFiles.length})`, FolderOpen],
+              ['papers', `套卷 (${data.papers.length})`, FileStack],
             ] as const
           ).map(([k, label, Icon]) => (
             <button
@@ -298,15 +298,15 @@ export function BankPage({ bankId }: { bankId: string }) {
           </aside>
 
           <section className="flex min-w-0 flex-1 flex-col">
-            <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-6">
               <Button size="sm" variant={chapter ? 'soft' : 'secondary'} className="md:hidden" onClick={() => setChapterSheet(true)}>
-                章节：{chapter === '__none__' ? '未分类' : chapter ? chapterPathName(chapters, chapter) : '全部'} ▾
+                {chapter === '__none__' ? '未分类' : chapter ? chapterPathName(chapters, chapter) : '全部章节'} ▾
               </Button>
-              <div className="relative min-w-44 flex-1 sm:w-64 sm:flex-none">
+              <div className="relative min-w-[140px] flex-1 sm:w-64 sm:flex-none">
                 <Search size={15} className="pointer-events-none absolute left-2.5 top-2.5 text-muted" />
-                <Input className="pl-8" placeholder="搜索题干 / 选项 / 解析" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <Input className="pl-8" placeholder="搜题干 / 解析" value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
-              <Select className="w-32" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as QuestionType | '')}>
+              <Select className="min-w-[110px] flex-1 sm:w-32 sm:flex-none" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as QuestionType | '')}>
                 <option value="">全部题型</option>
                 {(Object.keys(QUESTION_TYPE_LABEL) as QuestionType[]).map((t) => (
                   <option key={t} value={t}>
@@ -314,7 +314,7 @@ export function BankPage({ bankId }: { bankId: string }) {
                   </option>
                 ))}
               </Select>
-              <Select className="w-32" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as '' | 'unanswered' | 'wrong' | 'starred' | 'due')}>
+              <Select className="min-w-[110px] flex-1 sm:w-32 sm:flex-none" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as '' | 'unanswered' | 'wrong' | 'starred' | 'due')}>
                 <option value="">全部状态</option>
                 <option value="unanswered">未做题目</option>
                 <option value="wrong">错题本中</option>

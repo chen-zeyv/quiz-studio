@@ -143,32 +143,10 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      <Card className="relative mb-6 grid gap-4 overflow-hidden p-6 sm:grid-cols-5">
-        {pct >= 80 && !prefs.reduceMotion && (
-          <div className="pointer-events-none absolute left-14 top-14 z-10" aria-hidden="true">
-            {[
-              ['-42px', '-36px', '140deg', 'bg-primary'],
-              ['-18px', '-48px', '210deg', 'bg-ok'],
-              ['14px', '-50px', '95deg', 'bg-warn'],
-              ['42px', '-38px', '260deg', 'bg-primary'],
-              ['52px', '-10px', '180deg', 'bg-ok'],
-              ['-50px', '-8px', '120deg', 'bg-warn'],
-              ['-34px', '30px', '200deg', 'bg-ok'],
-              ['36px', '28px', '160deg', 'bg-primary'],
-              ['0px', '-56px', '300deg', 'bg-ok'],
-              ['28px', '-46px', '220deg', 'bg-warn'],
-            ].map(([cxVal, cyVal, crVal, color], idx) => (
-              <span
-                key={idx}
-                style={{ '--cx': cxVal, '--cy': cyVal, '--cr': crVal } as React.CSSProperties}
-                className={cx('animate-confetti absolute h-2 w-2 rounded-xs', color)}
-              />
-            ))}
-          </div>
-        )}
+      <Card className="mb-5 grid gap-4 p-5 sm:grid-cols-5 sm:p-6">
         <div className="flex items-center gap-4 sm:col-span-2">
-          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
-            <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
+          <div className="relative flex h-14 w-14 shrink-0 items-center justify-center sm:h-16 sm:w-16">
+            <svg className="h-full w-full -rotate-90" viewBox="0 0 64 64">
               <circle cx="32" cy="32" r="27" fill="none" stroke="var(--surface-2)" strokeWidth="5" />
               <circle
                 cx="32"
@@ -178,25 +156,26 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
                 stroke={pct >= 60 ? 'var(--ok)' : 'var(--bad)'}
                 strokeWidth="5"
                 strokeLinecap="round"
-                className="transition-all duration-700 ease-out"
                 strokeDasharray={`${(Math.min(100, Math.max(0, isExam ? pct : s.questionIds.length ? (displayScore / s.questionIds.length) * 100 : 0)) / 100) * 169.65} 169.65`}
               />
             </svg>
-            <div className={cx('animate-pop absolute flex h-12 w-12 items-center justify-center rounded-full', pct >= 60 ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad')}>
-              <Trophy size={22} />
+            <div className={cx('absolute flex h-10 w-10 items-center justify-center rounded-full sm:h-12 sm:w-12', pct >= 60 ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad')}>
+              <Trophy size={20} />
             </div>
           </div>
           <div>
-            <div className="text-3xl font-bold tabular-nums">
+            <div className="text-2xl font-bold tabular-nums sm:text-3xl">
               {isExam ? +displayScore.toFixed(1) : Math.round(displayScore)}
-              <span className="text-base font-normal text-muted"> / {isExam ? result.fullScore : s.questionIds.length}</span>
+              <span className="text-sm font-normal text-muted sm:text-base"> / {isExam ? result.fullScore : s.questionIds.length}</span>
             </div>
-            <div className="text-sm text-muted">{isExam ? `得分率 ${pct}%` : `正确率 ${result.correctCount + result.wrongCount ? Math.round((result.correctCount / (result.correctCount + result.wrongCount)) * 100) : 0}%`}</div>
+            <div className="text-xs text-muted sm:text-sm">{isExam ? `得分率 ${pct}%` : `正确率 ${result.correctCount + result.wrongCount ? Math.round((result.correctCount / (result.correctCount + result.wrongCount)) * 100) : 0}%`} · 用时 {formatDuration(totalTime)}</div>
           </div>
         </div>
-        <Stat label="答对" value={result.correctCount} tone="ok" />
-        <Stat label="答错" value={result.wrongCount} tone="bad" />
-        <Stat label={isExam ? '待自评' : '未完成 / 待自评'} value={result.pendingCount} sub={`用时 ${formatDuration(totalTime)}`} />
+        <div className="grid grid-cols-3 gap-2.5 sm:col-span-3">
+          <Stat label="答对" value={result.correctCount} tone="ok" />
+          <Stat label="答错" value={result.wrongCount} tone="bad" />
+          <Stat label={isExam ? '待评' : '未完成'} value={result.pendingCount} />
+        </div>
       </Card>
 
       {rounds && rounds.length > 1 && (
@@ -218,12 +197,12 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
         </Card>
       )}
 
-      <div className="mb-4 flex gap-1.5">
+      <div className="mb-4 flex flex-wrap gap-1.5">
         {(
           [
             ['all', `全部 ${s.questionIds.length}`],
             ['wrong', `错题 ${result.wrongCount}`],
-            ['pending', `${isExam ? '待自评' : '未完成/待自评'} ${result.pendingCount}`],
+            ['pending', `${isExam ? '待评' : '未完成'} ${result.pendingCount}`],
             ['unsure', `不确定 ${Object.values(s.unsure).filter(Boolean).length}`],
           ] as [Filter, string][]
         ).map(([k, label]) => (

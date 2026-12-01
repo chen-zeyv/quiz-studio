@@ -258,14 +258,14 @@ export function QuestionView({
                 disabled={locked}
                 onClick={() => pick(v)}
                 className={cx(
-                  'flex min-w-32 items-center justify-center gap-2 rounded-theme border px-6 py-3 font-medium transition',
+                  'flex flex-1 items-center justify-center gap-2 rounded-theme border px-5 py-3 font-medium transition-colors sm:flex-none sm:min-w-32',
                   selected && !reveal && 'border-primary bg-primary-soft text-primary',
                   reveal && isAnswer && 'border-ok bg-ok-soft text-ok',
                   reveal && selected && !isAnswer && 'border-bad bg-bad-soft text-bad',
                   !selected && !(reveal && isAnswer) && 'border-line hover:bg-surface2',
                 )}
               >
-                <span className="text-xs text-muted">{i + 1}</span> {mark} {label}
+                <span className="hidden text-xs text-muted sm:inline">{i + 1}</span> {mark} {label}
               </button>
             );
           })}
@@ -286,7 +286,7 @@ export function QuestionView({
                   next[i] = e.target.value;
                   onChange?.(next);
                 }}
-                className="h-10 min-w-48 flex-1 rounded-theme border border-line bg-surface px-3 text-[0.95em] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-80"
+                className="h-10 min-w-0 flex-1 rounded-theme border border-line bg-surface px-3 text-[0.95em] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-80"
                 placeholder="输入答案"
               />
               {reveal && <span className="text-[0.85em] text-ok">答案：{blankAlternatives(ans).join(' / ')}</span>}

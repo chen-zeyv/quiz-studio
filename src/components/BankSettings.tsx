@@ -16,7 +16,7 @@ export function GradingRulesForm({ value, onChange }: { value: GradingRules; onC
           </Select>
         </Field>
         {value.multiple === 'fixed' && (
-          <Field label="少选得分比例" hint="例如 0.5 = 得一半分">
+          <Field label="少选比例（如 0.5）">
             <Input type="number" step={0.1} min={0} max={1} value={value.partialRatio} onChange={(e) => set({ partialRatio: Number(e.target.value) })} />
           </Field>
         )}

@@ -434,6 +434,9 @@ body {
   margin: 0.4em 0;
 }
 .rich table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   margin: 0.5em 0;
 }

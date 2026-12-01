@@ -78,14 +78,14 @@ export function PaperModal({
           <Input value={name} autoFocus placeholder="例如：2024 年国考行测真题" onChange={(e) => setName(e.target.value)} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="考试时长（分钟）" hint="0 表示不计时">
+          <Field label="时长（分钟，0 = 不计时）">
             <Input type="number" min={0} value={duration} onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))} />
           </Field>
           <Field label="每题分值">
             <Input type="number" min={0} step={0.5} value={score} onChange={(e) => setScore(Math.max(0, Number(e.target.value) || 0))} />
           </Field>
         </div>
-        <Toggle checked={override} onChange={setOverride} label="本套卷使用独立判分规则" hint="不开启时沿用题库的判分规则" />
+        <Toggle checked={override} onChange={setOverride} label="本套卷使用独立判分规则" />
         {override && <GradingRulesForm value={grading} onChange={setGrading} />}
       </div>
     </Modal>

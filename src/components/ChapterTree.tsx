@@ -68,11 +68,11 @@ export function ChapterTree({
             <span className="w-5" />
           )}
           <span className="min-w-0 flex-1 truncate">{label}</span>
-          <span className="text-xs text-muted group-hover:hidden">{count}</span>
+          <span className="text-xs text-muted sm:group-hover:hidden">{count}</span>
           {node && (
             <IconButton
               title="章节操作"
-              className="hidden h-6 w-6 group-hover:inline-flex"
+              className="inline-flex h-6 w-6 sm:hidden sm:group-hover:inline-flex"
               onClick={(e) => {
                 e.stopPropagation();
                 setMenu(menu === id ? null : id);
