@@ -19,6 +19,7 @@ export interface ParsedFileEntry {
   detachedAnswerText?: string;
   /** 文档级提示（如扫描版 PDF 提醒、图片数） */
   docWarnings: string[];
+  stagedMediaHashes?: string[];
   metaHint?: string;
   qbankFile?: File;
   qbankData?: QBankData;
@@ -99,6 +100,7 @@ export async function parseUploadedFile(file: File): Promise<ParsedFileEntry> {
         rawText: doc.text,
         items: parsed.items,
         docWarnings: doc.warnings,
+        stagedMediaHashes: doc.stagedMediaHashes,
         metaHint: doc.imageCount ? `Word 文档 · 含 ${doc.imageCount} 张图` : 'Word 文档',
       };
     }

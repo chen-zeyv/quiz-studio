@@ -11,8 +11,9 @@ import {
   type QuestionStat,
   type Session,
   type SourceFile,
+  type Tombstone,
 } from '../db/types';
-import { appendMissing, mergeByUpdatedAt } from '../core/merge';
+import { appendMissing, mergeByUpdatedAt, mergeQuestionStats, mergeTombstones } from '../core/merge';
 import { rebuildStats } from '../db/repo';
 import { parsedFromFields, type ParsedQuestion } from '../core/textParser';
 import { parseAnalysisSections } from '../core/analysis';
@@ -38,6 +39,7 @@ export interface QBankData {
   stats: QuestionStat[];
   sessions: Session[];
   sourceFiles?: SourceFile[];
+  tombstones?: Tombstone[];
   media: { hash: string; mime: string }[];
 }
 
@@ -61,11 +63,12 @@ function isValidRecord(item: unknown, requiredKeys: string[]): item is Record<st
 export async function collectData(bankIds: string[], includeProgress = true): Promise<{ data: QBankData; media: MediaItem[] }> {
   const banks = (await db.banks.bulkGet(bankIds)).filter((b): b is Bank => !!b);
   const ids = banks.map((b) => b.id);
-  const [chapters, questions, papers, sourceFiles] = await Promise.all([
+  const [chapters, questions, papers, sourceFiles, tombstones] = await Promise.all([
     db.chapters.where('bankId').anyOf(ids).toArray(),
     db.questions.where('bankId').anyOf(ids).toArray(),
     db.papers.where('bankId').anyOf(ids).toArray(),
     db.sourceFiles.where('bankId').anyOf(ids).toArray(),
+    db.tombstones.toArray(),
   ]);
   const [attempts, stats, sessions] = includeProgress
     ? await Promise.all([
@@ -89,6 +92,7 @@ export async function collectData(bankIds: string[], includeProgress = true): Pr
       stats,
       sessions,
       sourceFiles,
+      tombstones,
       media: media.map((m) => ({ hash: m.hash, mime: m.mime })),
     },
     media,
@@ -263,56 +267,89 @@ export async function mergeData(data: QBankData, mediaFiles: Map<string, Blob> =
   const validAttempts = (Array.isArray(data.attempts) ? data.attempts : []).filter((a) => isValidRecord(a, ['id', 'questionId', 'bankId']));
   const validStats = (Array.isArray(data.stats) ? data.stats : []).filter((s) => isValidRecord(s, ['questionId', 'bankId']));
   const validMedia = (Array.isArray(data.media) ? data.media : []).filter((m) => isValidRecord(m, ['hash']) && VALID_SHA256.test(m.hash));
+  const validTombstones = (Array.isArray(data.tombstones) ? data.tombstones : []).filter(
+    (t): t is Tombstone => isValidRecord(t, ['id', 'entity']) && typeof (t as unknown as { deletedAt?: unknown }).deletedAt === 'number',
+  );
 
   const report: MergeReport = { banks: 0, questionsAdded: 0, questionsUpdated: 0, attemptsAdded: 0, mediaAdded: 0 };
   const touchedQuestions = new Set<string>();
 
   await db.transaction(
     'rw',
-    [db.banks, db.chapters, db.questions, db.papers, db.attempts, db.stats, db.sessions, db.media, db.sourceFiles],
+    [db.banks, db.chapters, db.questions, db.papers, db.attempts, db.stats, db.sessions, db.media, db.sourceFiles, db.tombstones],
     async () => {
-      const mapOf = async <T,>(table: { bulkGet(keys: string[]): Promise<(T | undefined)[]> }, items: T[], key: (t: T) => string) => {
-        const got = await table.bulkGet(items.map(key));
+      const existingTombs = new Map((await db.tombstones.toArray()).map((t) => [t.id, t]));
+      const tombRes = mergeTombstones(existingTombs, validTombstones);
+      if (tombRes.toPut.length) await db.tombstones.bulkPut(tombRes.toPut);
+      const tombs = tombRes.merged;
+
+      const mapOf = async <T,>(
+        table: { bulkGet(keys: string[]): Promise<(T | undefined)[]> },
+        items: T[],
+        key: (t: T) => string,
+        extraKeys: string[] = [],
+      ) => {
+        const allKeys = Array.from(new Set([...items.map(key), ...extraKeys]));
+        if (!allKeys.length) return new Map<string, T>();
+        const got = await table.bulkGet(allKeys);
         const m = new Map<string, T>();
         got.forEach((g) => g && m.set(key(g), g));
         return m;
       };
+      const tombIdsOf = (entity: Tombstone['entity']) =>
+        Array.from(tombs.values())
+          .filter((t) => t.entity === entity)
+          .map((t) => t.id);
 
-      const banks = mergeByUpdatedAt(await mapOf(db.banks, validBanks, (b) => b.id), validBanks, (b) => b.id);
-      await db.banks.bulkPut(banks.toPut);
+      const banks = mergeByUpdatedAt(await mapOf(db.banks, validBanks, (b) => b.id, tombIdsOf('bank')), validBanks, (b) => b.id, tombs);
+      if (banks.toPut.length) await db.banks.bulkPut(banks.toPut);
+      if (banks.toDeleteLocal.length) await db.banks.bulkDelete(banks.toDeleteLocal);
       report.banks = validBanks.length;
 
-      const chapters = mergeByUpdatedAt(await mapOf(db.chapters, validChapters, (c) => c.id), validChapters, (c) => c.id);
-      await db.chapters.bulkPut(chapters.toPut);
+      const chapters = mergeByUpdatedAt(await mapOf(db.chapters, validChapters, (c) => c.id, tombIdsOf('chapter')), validChapters, (c) => c.id, tombs);
+      if (chapters.toPut.length) await db.chapters.bulkPut(chapters.toPut);
+      if (chapters.toDeleteLocal.length) await db.chapters.bulkDelete(chapters.toDeleteLocal);
 
-      const questions = mergeByUpdatedAt(await mapOf(db.questions, validQuestions, (q) => q.id), validQuestions, (q) => q.id);
-      await db.questions.bulkPut(questions.toPut);
+      const questions = mergeByUpdatedAt(await mapOf(db.questions, validQuestions, (q) => q.id, tombIdsOf('question')), validQuestions, (q) => q.id, tombs);
+      if (questions.toPut.length) await db.questions.bulkPut(questions.toPut);
+      if (questions.toDeleteLocal.length) {
+        await db.questions.bulkDelete(questions.toDeleteLocal);
+        await db.stats.bulkDelete(questions.toDeleteLocal);
+        await db.attempts.where('questionId').anyOf(questions.toDeleteLocal).delete();
+      }
       report.questionsAdded = questions.added;
       report.questionsUpdated = questions.updated;
 
-      const papers = mergeByUpdatedAt(await mapOf(db.papers, validPapers, (p) => p.id), validPapers, (p) => p.id);
-      await db.papers.bulkPut(papers.toPut);
+      const papers = mergeByUpdatedAt(await mapOf(db.papers, validPapers, (p) => p.id, tombIdsOf('paper')), validPapers, (p) => p.id, tombs);
+      if (papers.toPut.length) await db.papers.bulkPut(papers.toPut);
+      if (papers.toDeleteLocal.length) await db.papers.bulkDelete(papers.toDeleteLocal);
 
-      if (validSourceFiles.length) {
-        const sfs = mergeByUpdatedAt(await mapOf(db.sourceFiles, validSourceFiles, (f) => f.id), validSourceFiles, (f) => f.id);
-        await db.sourceFiles.bulkPut(sfs.toPut);
+      const sfTombIds = tombIdsOf('sourceFile');
+      if (validSourceFiles.length || sfTombIds.length) {
+        const sfs = mergeByUpdatedAt(await mapOf(db.sourceFiles, validSourceFiles, (f) => f.id, sfTombIds), validSourceFiles, (f) => f.id, tombs);
+        if (sfs.toPut.length) await db.sourceFiles.bulkPut(sfs.toPut);
+        if (sfs.toDeleteLocal.length) await db.sourceFiles.bulkDelete(sfs.toDeleteLocal);
       }
 
-      const sessions = mergeByUpdatedAt(await mapOf(db.sessions, validSessions, (s) => s.id), validSessions, (s) => s.id);
-      await db.sessions.bulkPut(sessions.toPut);
+      const sessions = mergeByUpdatedAt(await mapOf(db.sessions, validSessions, (s) => s.id, tombIdsOf('session')), validSessions, (s) => s.id, tombs);
+      if (sessions.toPut.length) await db.sessions.bulkPut(sessions.toPut);
+      if (sessions.toDeleteLocal.length) await db.sessions.bulkDelete(sessions.toDeleteLocal);
 
+      const deletedQSet = new Set(questions.toDeleteLocal);
+      const liveAttempts = validAttempts.filter((a) => !deletedQSet.has(a.questionId) && !tombs.has(a.questionId));
       const existingAttemptIds = new Set(
-        (await db.attempts.bulkGet(validAttempts.map((a) => a.id))).filter((a): a is Attempt => !!a).map((a) => a.id),
+        (await db.attempts.bulkGet(liveAttempts.map((a) => a.id))).filter((a): a is Attempt => !!a).map((a) => a.id),
       );
-      const newAttempts = appendMissing(existingAttemptIds, validAttempts, (a) => a.id);
-      await db.attempts.bulkAdd(newAttempts);
+      const newAttempts = appendMissing(existingAttemptIds, liveAttempts, (a) => a.id);
+      if (newAttempts.length) await db.attempts.bulkAdd(newAttempts);
       report.attemptsAdded = newAttempts.length;
       newAttempts.forEach((a) => touchedQuestions.add(a.questionId));
 
-      // 星标 / 笔记等用户字段按 updatedAt 合并，统计数字稍后由日志重算
-      const stats = mergeByUpdatedAt(await mapOf(db.stats, validStats, (s) => s.questionId), validStats, (s) => s.questionId);
-      await db.stats.bulkPut(stats.toPut);
-      stats.toPut.forEach((s) => touchedQuestions.add(s.questionId));
+      // 星标 / 笔记 / 移出错题本按字段级时间戳安全合并，普通刷题不会覆盖用户笔记与星标
+      const liveStats = validStats.filter((s) => !deletedQSet.has(s.questionId) && !tombs.has(s.questionId));
+      const stats = mergeQuestionStats(await mapOf(db.stats, liveStats, (s) => s.questionId), liveStats);
+      if (stats.toPut.length) await db.stats.bulkPut(stats.toPut);
+      stats.touchedIds.forEach((qid) => touchedQuestions.add(qid));
 
       for (const m of validMedia) {
         const blob = mediaFiles.get(m.hash);
@@ -382,6 +419,8 @@ export function simpleJsonToParsed(list: unknown[]): ParsedQuestion[] {
 
 interface CapFilesystemPlugin {
   writeFile(opts: { path: string; data: string; directory: string; recursive?: boolean }): Promise<{ uri: string }>;
+  mkdir?(opts: { path: string; directory: string; recursive?: boolean }): Promise<unknown>;
+  copy?(opts: { from: string; directory: string; to: string; toDirectory: string }): Promise<{ uri: string }>;
 }
 interface CapSharePlugin {
   share(opts: { title?: string; text?: string; url?: string; files?: string[]; dialogTitle?: string }): Promise<unknown>;
@@ -415,6 +454,20 @@ async function capWriteFile(cap: CapBridge, opts: { path: string; data: string; 
   throw new Error('未检测到原生文件系统插件');
 }
 
+async function capCopyToDocuments(cap: CapBridge, cachePath: string, docsPath: string): Promise<{ uri: string }> {
+  const mkdirOpts = { path: 'QuizStudio', directory: 'DOCUMENTS', recursive: true };
+  try {
+    if (cap.Plugins?.Filesystem?.mkdir) await cap.Plugins.Filesystem.mkdir(mkdirOpts);
+    else if (cap.nativePromise) await cap.nativePromise('Filesystem', 'mkdir', mkdirOpts);
+  } catch {
+    // 目录已存在时忽略
+  }
+  const copyOpts = { from: cachePath, directory: 'CACHE', to: docsPath, toDirectory: 'DOCUMENTS' };
+  if (cap.Plugins?.Filesystem?.copy) return cap.Plugins.Filesystem.copy(copyOpts);
+  if (cap.nativePromise) return cap.nativePromise<{ uri: string }>('Filesystem', 'copy', copyOpts);
+  throw new Error('NO_COPY');
+}
+
 async function capShareFile(cap: CapBridge, safeName: string, uri: string): Promise<boolean> {
   const invoke = async (opts: { title?: string; url?: string; files?: string[]; dialogTitle?: string }) => {
     if (cap.Plugins?.Share?.share) return cap.Plugins.Share.share(opts);
@@ -441,7 +494,7 @@ async function capShareFile(cap: CapBridge, safeName: string, uri: string): Prom
 
 /**
  * 跨平台保存/导出文件：
- * - Android / iOS Capacitor 原生壳：先写 CACHE 目录确保 FileProvider 100% 可分享，同时尝试写一份到 Documents/QuizStudio/，再弹系统分享/保存面板
+ * - Android / iOS Capacitor 原生壳：仅过桥一次写入 CACHE，再在原生侧 copy 到 Documents/QuizStudio/（避免大包双份 Base64 OOM），最后弹系统分享/保存面板
  * - 手机浏览器 / PWA：优先调用系统 Web Share 文件分享，不支持则回退标准下载
  * - 桌面端浏览器 / Windows：触发标准下载到系统「下载」文件夹
  */
@@ -457,7 +510,7 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<string
     let savedToDocs = false;
     let lastErr = '';
 
-    // 1) 写入 CACHE（无需任何存储权限，且默认受 Android FileProvider 授权可分享）
+    // 1) 仅传一次 Base64 写入 CACHE（无需存储权限，且默认受 Android FileProvider 授权可分享）
     try {
       const res = await capWriteFile(cap, {
         path: safeName,
@@ -470,18 +523,28 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<string
       lastErr = String((e as Error)?.message ?? e ?? '');
     }
 
-    // 2) 同时尝试落盘到 Documents/QuizStudio/ 方便文件管理器直接查看
-    try {
-      const res = await capWriteFile(cap, {
-        path: `QuizStudio/${safeName}`,
-        data: base64,
-        directory: 'DOCUMENTS',
-        recursive: true,
-      });
-      docsUri = res.uri;
-      savedToDocs = true;
-    } catch (e) {
-      if (!lastErr) lastErr = String((e as Error)?.message ?? e ?? '');
+    // 2) 优先在原生侧从 CACHE 复制到 Documents/QuizStudio/，避免二次序列化大体积 Base64
+    if (cacheUri) {
+      try {
+        const res = await capCopyToDocuments(cap, safeName, `QuizStudio/${safeName}`);
+        docsUri = res.uri;
+        savedToDocs = true;
+      } catch (e) {
+        if (!lastErr) lastErr = String((e as Error)?.message ?? e ?? '');
+      }
+    } else {
+      try {
+        const res = await capWriteFile(cap, {
+          path: `QuizStudio/${safeName}`,
+          data: base64,
+          directory: 'DOCUMENTS',
+          recursive: true,
+        });
+        docsUri = res.uri;
+        savedToDocs = true;
+      } catch (e) {
+        if (!lastErr) lastErr = String((e as Error)?.message ?? e ?? '');
+      }
     }
 
     const shareUri = cacheUri || docsUri;

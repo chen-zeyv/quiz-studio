@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Ban, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp, RotateCcw, Sparkles, X } from 'lucide-react';
 import { DEFAULT_GRADING, QUESTION_TYPE_LABEL, type GradingRules, type Option, type Question, type SelfGrade } from '../db/types';
 import { letterOf } from '../core/shuffle';
-import { blankAlternatives, normalizeFill } from '../core/grading';
+import { blankAlternatives, gradeFillBlanks } from '../core/grading';
 import { parseAnalysisSections, SECTION_ORDER, type AnalysisSection } from '../core/analysis';
 import { triggerFeedback } from '../core/feedback';
 import { RichText } from './RichText';
@@ -67,7 +67,7 @@ export function answerLabel(q: Question, order?: string[]): string {
   }
 }
 
-export function QuestionView({
+export const QuestionView = memo(function QuestionView({
   question: q,
   parent,
   order,
@@ -288,54 +288,53 @@ export function QuestionView({
         </div>
       )}
 
-      {q.type === 'fill' && (
-        <div className="space-y-2.5">
-          {q.answer.map((ans, i) => {
-            const alts = blankAlternatives(ans);
-            const normUser = normalizeFill(response[i] ?? '', gradingRules);
-            const candidatePool = gradingRules.fillOrderless
-              ? q.answer.flatMap((a) => blankAlternatives(a).map((x) => normalizeFill(x, gradingRules)))
-              : alts.map((x) => normalizeFill(x, gradingRules));
-            const blankOk = reveal && normUser !== '' && candidatePool.includes(normUser);
-            return (
-              <div key={i} className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="w-14 shrink-0 text-[0.85em] text-muted">第 {i + 1} 空</span>
-                  <div className="relative min-w-0 flex-1">
-                    <input
-                      value={response[i] ?? ''}
-                      disabled={locked}
-                      data-fill-index={i}
-                      onChange={(e) => {
-                        const next = q.answer.map((_, j) => response[j] ?? '');
-                        next[i] = e.target.value;
-                        onChange?.(next);
-                      }}
-                      className={cx(
-                        'h-10.5 w-full rounded-theme border px-3 pr-8 text-[0.95em] transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 sm:h-10',
-                        reveal
-                          ? blankOk
-                            ? 'border-ok/80 bg-ok-soft/60 text-ok font-medium'
-                            : 'border-bad/80 bg-bad-soft/60 text-bad'
-                          : 'border-line bg-surface',
+      {q.type === 'fill' && (() => {
+        const fillFlags = reveal ? gradeFillBlanks(q, response, gradingRules) : [];
+        return (
+          <div className="space-y-2.5">
+            {q.answer.map((ans, i) => {
+              const alts = blankAlternatives(ans);
+              const blankOk = reveal && !!fillFlags[i];
+              return (
+                <div key={i} className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="w-14 shrink-0 text-[0.85em] text-muted">第 {i + 1} 空</span>
+                    <div className="relative min-w-0 flex-1">
+                      <input
+                        value={response[i] ?? ''}
+                        disabled={locked}
+                        data-fill-index={i}
+                        onChange={(e) => {
+                          const next = q.answer.map((_, j) => response[j] ?? '');
+                          next[i] = e.target.value;
+                          onChange?.(next);
+                        }}
+                        className={cx(
+                          'h-10.5 w-full rounded-theme border px-3 pr-8 text-[0.95em] transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 sm:h-10',
+                          reveal
+                            ? blankOk
+                              ? 'border-ok/80 bg-ok-soft/60 text-ok font-medium'
+                              : 'border-bad/80 bg-bad-soft/60 text-bad'
+                            : 'border-line bg-surface',
+                        )}
+                        placeholder="输入答案"
+                      />
+                      {reveal && (
+                        <span className={cx('pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2', blankOk ? 'text-ok' : 'text-bad')}>
+                          {blankOk ? <Check size={15} /> : <X size={15} />}
+                        </span>
                       )}
-                      placeholder="输入答案"
-                    />
-                    {reveal && (
-                      <span className={cx('pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2', blankOk ? 'text-ok' : 'text-bad')}>
-                        {blankOk ? <Check size={15} /> : <X size={15} />}
-                      </span>
-                    )}
+                    </div>
                   </div>
+                  {reveal && !blankOk && (
+                    <div className="pl-16 text-[0.84em] text-ok">参考答案：{alts.join(' / ')}</div>
+                  )}
                 </div>
-                {reveal && !blankOk && (
-                  <div className="pl-16 text-[0.84em] text-ok">参考答案：{alts.join(' / ')}</div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {q.type === 'subjective' && (
         <div className="space-y-3">
@@ -456,7 +455,7 @@ export function QuestionView({
       )}
     </div>
   );
-}
+});
 
 /** 结构化解析的一行：左侧细线 + 短标签 + 内容，保持紧凑，不再用独立卡片 */
 const SECTION_TONE: Record<AnalysisSection['kind'], { pill: string; wrap: string }> = {

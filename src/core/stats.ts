@@ -32,7 +32,13 @@ export function deriveStats(
   let reviewIntervalDays = 0;
   let nextReviewAt = 0;
   let srsReps = 0;
+  let lastSrsDay = '';
   let dismissedApplied = wrongDismissedAt <= 0;
+
+  const localDayKey = (ts: number) => {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
 
   for (const a of sorted) {
     if (!dismissedApplied && a.createdAt > wrongDismissedAt) {
@@ -42,15 +48,20 @@ export function deriveStats(
     lastAttemptAt = Math.max(lastAttemptAt, a.createdAt);
     if (a.correct === null) continue;
     total++;
+    const day = localDayKey(a.createdAt);
     if (a.correct && !a.unsure) {
       correct++;
       streak++;
       if (inWrongBook && streak >= Math.max(1, removeStreak)) inWrongBook = false;
-      srsReps++;
-      if (srsReps === 1) reviewIntervalDays = 1;
-      else if (srsReps === 2) reviewIntervalDays = 3;
-      else reviewIntervalDays = Math.min(180, Math.max(1, Math.round(reviewIntervalDays * easeFactor)));
-      easeFactor = Math.min(3.0, Math.round((easeFactor + 0.1) * 100) / 100);
+      // 同一自然日内多次答对不重复递增复习阶段，防止当天连刷 3 遍间隔直接膨胀到 8 天
+      if (srsReps === 0 || day !== lastSrsDay) {
+        srsReps++;
+        if (srsReps === 1) reviewIntervalDays = 1;
+        else if (srsReps === 2) reviewIntervalDays = 3;
+        else reviewIntervalDays = Math.min(180, Math.max(1, Math.round(reviewIntervalDays * easeFactor)));
+        easeFactor = Math.min(3.0, Math.round((easeFactor + 0.1) * 100) / 100);
+        lastSrsDay = day;
+      }
     } else if (a.correct && a.unsure) {
       correct++;
       streak = 0;
@@ -58,12 +69,14 @@ export function deriveStats(
       srsReps = Math.max(1, srsReps);
       reviewIntervalDays = srsReps <= 1 ? 1 : Math.max(1, Math.round(reviewIntervalDays * 1.2));
       easeFactor = Math.max(1.3, Math.round((easeFactor - 0.14) * 100) / 100);
+      lastSrsDay = day;
     } else {
       streak = 0;
       inWrongBook = true;
       srsReps = 0;
       reviewIntervalDays = 1;
       easeFactor = Math.max(1.3, Math.round((easeFactor - 0.2) * 100) / 100);
+      lastSrsDay = '';
     }
     nextReviewAt = a.createdAt + reviewIntervalDays * DAY_MS;
   }

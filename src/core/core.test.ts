@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { grade, normalizeFill } from './grading';
-import { DEFAULT_GRADING, type Question, type QuestionStat } from '../db/types';
+import { grade, gradeFillBlanks, normalizeFill } from './grading';
+import { DEFAULT_GRADING, type Question, type QuestionStat, type Tombstone } from '../db/types';
 import { shouldLockOrder } from './shuffle';
 import { computeProgressTrend, computeStudyOverview, deriveStats, emptyStat } from './stats';
-import { appendMissing, mergeByUpdatedAt } from './merge';
+import { appendMissing, mergeByUpdatedAt, mergeQuestionStats, mergeTombstones } from './merge';
 import { selectQuestions } from './session';
 import { computeResult } from './result';
 import type { Attempt, Session } from '../db/types';
@@ -33,10 +33,12 @@ const q = (over: Partial<Question>): Question => ({
 });
 
 describe('grading', () => {
-  it('single / judge', () => {
+  it('single / judge including empty answer returns null', () => {
     expect(grade(q({}), ['b'], DEFAULT_GRADING)).toEqual({ correct: true, ratio: 1 });
     expect(grade(q({}), ['a'], DEFAULT_GRADING).correct).toBe(false);
     expect(grade(q({ type: 'judge', answer: ['false'] }), ['false'], DEFAULT_GRADING).correct).toBe(true);
+    expect(grade(q({ type: 'single', answer: [] }), ['a'], DEFAULT_GRADING)).toEqual({ correct: null, ratio: 0 });
+    expect(grade(q({ type: 'judge', answer: [] }), ['true'], DEFAULT_GRADING)).toEqual({ correct: null, ratio: 0 });
   });
 
   it('multiple: strict / proportional / fixed, wrong pick gives 0, empty answer returns null', () => {
@@ -62,6 +64,11 @@ describe('grading', () => {
       correct: true,
       ratio: 1,
     });
+    // 无序填空重复输入同一答案时，逐空标色与二分图得分一致（仅一空为 true，而非全绿）
+    const dupQ = q({ type: 'fill', answer: ['北京', '上海'], options: [] });
+    expect(gradeFillBlanks(dupQ, ['北京', '北京'], { ...DEFAULT_GRADING, fillOrderless: true })).toEqual([true, false]);
+    expect(grade(dupQ, ['北京', '北京'], { ...DEFAULT_GRADING, fillOrderless: true })).toEqual({ correct: false, ratio: 0.5 });
+    expect(gradeFillBlanks(q({ type: 'fill', answer: ['a|b', 'a'], options: [] }), ['a', 'b'], { ...DEFAULT_GRADING, fillOrderless: true })).toEqual([true, true]);
     expect(normalizeFill('ＡＢＣ', DEFAULT_GRADING)).toBe('abc');
   });
 
@@ -99,13 +106,19 @@ describe('deriveStats (wrong book state machine + SRS)', () => {
     expect(deriveStats([at(10, false), at(30, false)], 3, 20).inWrongBook).toBe(true);
   });
 
-  it('computes SM-2 spaced repetition intervals', () => {
-    const s1 = deriveStats([at(1000, true)], 3);
+  it('computes SM-2 spaced repetition intervals and prevents same-day inflation', () => {
+    const base = new Date('2026-11-30T09:00:00Z').getTime();
+    const s1 = deriveStats([at(base, true)], 3);
     expect(s1.reviewIntervalDays).toBe(1);
-    expect(s1.nextReviewAt).toBe(1000 + DAY);
-    const s2 = deriveStats([at(1000, true), at(1000 + DAY, true)], 3);
+    expect(s1.nextReviewAt).toBe(base + DAY);
+    // 同一自然日内连刷 3 遍均答对：连对次数正常累计到 3，但复习间隔仍保持 1 天不膨胀
+    const sameDay = deriveStats([at(base, true), at(base + 60_000, true), at(base + 120_000, true)], 3);
+    expect(sameDay.streak).toBe(3);
+    expect(sameDay.reviewIntervalDays).toBe(1);
+    // 隔天答对才递增到 3 天
+    const s2 = deriveStats([at(base, true), at(base + DAY, true)], 3);
     expect(s2.reviewIntervalDays).toBe(3);
-    const s3 = deriveStats([at(1000, true), at(1000 + DAY, true), at(1000 + 4 * DAY, false)], 3);
+    const s3 = deriveStats([at(base, true), at(base + DAY, true), at(base + 4 * DAY, false)], 3);
     expect(s3.reviewIntervalDays).toBe(1);
   });
 
@@ -244,5 +257,82 @@ describe('merge', () => {
 
   it('appendMissing dedups', () => {
     expect(appendMissing(new Set(['a']), [{ k: 'a' }, { k: 'b' }, { k: 'b' }], (x) => x.k)).toEqual([{ k: 'b' }]);
+  });
+
+  it('mergeQuestionStats protects notes/stars/dismissal from newer ordinary quiz attempts', () => {
+    const local = new Map<string, QuestionStat>([
+      [
+        'q1',
+        {
+          ...emptyStat('q1', 'b1'),
+          starred: true,
+          starredUpdatedAt: 100,
+          note: '重要口诀',
+          noteUpdatedAt: 100,
+          wrongDismissedAt: 150,
+          updatedAt: 150,
+        },
+      ],
+    ]);
+    // 设备 B 在 t=500 刷题（updatedAt 更新，但无笔记、未星标、无字段时间戳）
+    const remote: QuestionStat[] = [
+      {
+        ...emptyStat('q1', 'b1'),
+        starred: false,
+        note: '',
+        wrongDismissedAt: 0,
+        updatedAt: 500,
+      },
+    ];
+    const res = mergeQuestionStats(local, remote);
+    expect(res.toPut).toHaveLength(1);
+    expect(res.toPut[0].starred).toBe(true);
+    expect(res.toPut[0].note).toBe('重要口诀');
+    expect(res.toPut[0].wrongDismissedAt).toBe(150);
+
+    // 若设备 B 在 t=600 主动编辑了笔记并取消星标，则字段级时间戳胜出
+    const remoteEdited: QuestionStat[] = [
+      {
+        ...emptyStat('q1', 'b1'),
+        starred: false,
+        starredUpdatedAt: 600,
+        note: '更新后的口诀',
+        noteUpdatedAt: 600,
+        wrongDismissedAt: 700,
+        updatedAt: 700,
+      },
+    ];
+    const res2 = mergeQuestionStats(local, remoteEdited);
+    expect(res2.toPut[0].starred).toBe(false);
+    expect(res2.toPut[0].note).toBe('更新后的口诀');
+    expect(res2.toPut[0].wrongDismissedAt).toBe(700);
+  });
+
+  it('mergeQuestionStats preserves legacy non-empty notes and stars without field timestamps', () => {
+    const local = new Map<string, QuestionStat>([
+      ['q1', { ...emptyStat('q1', 'b1'), starred: true, note: '旧版笔记', updatedAt: 100 }],
+    ]);
+    const remote: QuestionStat[] = [{ ...emptyStat('q1', 'b1'), starred: false, note: '', updatedAt: 500 }];
+    const res = mergeQuestionStats(local, remote);
+    expect(res.toPut[0].starred).toBe(true);
+    expect(res.toPut[0].note).toBe('旧版笔记');
+  });
+
+  it('mergeByUpdatedAt respects tombstones and prevents deleted items from resurrecting', () => {
+    const localTombs = new Map<string, Tombstone>([['q1', { id: 'q1', entity: 'question', deletedAt: 200 }]]);
+    const remoteTombs: Tombstone[] = [{ id: 'q2', entity: 'question', deletedAt: 300 }];
+    const { merged } = mergeTombstones(localTombs, remoteTombs);
+
+    const existing = new Map([
+      ['q2', { id: 'q2', updatedAt: 100 }],
+      ['q3', { id: 'q3', updatedAt: 400 }],
+    ]);
+    const incoming = [
+      { id: 'q1', updatedAt: 150 }, // 已被本地删除（deletedAt 200 >= 150），不得复活
+      { id: 'q4', updatedAt: 500 }, // 正常新增
+    ];
+    const r = mergeByUpdatedAt(existing, incoming, (x) => x.id, merged);
+    expect(r.toPut.map((x) => x.id)).toEqual(['q4']);
+    expect(r.toDeleteLocal).toEqual(['q2']); // 远程在 300 删除了 q2，本地应同步清理
   });
 });

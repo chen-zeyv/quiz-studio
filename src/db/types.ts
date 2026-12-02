@@ -160,7 +160,11 @@ export interface QuestionStat {
   /** 记忆易度系数（SM-2，默认 2.5） */
   easeFactor?: number;
   starred: boolean;
+  /** 星标最近一次修改时间（与作答统计解耦，防跨设备覆盖） */
+  starredUpdatedAt?: number;
   note: string;
+  /** 笔记最近一次修改时间（与作答统计解耦，防跨设备覆盖） */
+  noteUpdatedAt?: number;
   updatedAt: number;
 }
 
@@ -222,4 +226,13 @@ export interface SourceFile {
   paperId: string | null;
   importedAt: number;
   updatedAt: number;
+}
+
+export type TombstoneEntity = 'bank' | 'chapter' | 'question' | 'paper' | 'sourceFile' | 'session';
+
+/** 软删除墓碑记录：跨设备 .qbank.zip 增量同步时传播删除操作，避免已删条目复活 */
+export interface Tombstone {
+  id: string;
+  entity: TombstoneEntity;
+  deletedAt: number;
 }

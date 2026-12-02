@@ -48,6 +48,13 @@ describe('deduplication fingerprint & simple JSON', () => {
     const generic1 = questionFingerprint('single', '下列哪一句表述是错误的（      ）', ['价值规律是商品生产的基本规律', '等价交换']);
     const generic2 = questionFingerprint('single', '下列哪一句表述是错误的（）', ['商品的价值包括质的规定与量的规定', '价值实体']);
     expect(generic1).not.toBe(generic2);
+
+    // 材料题共用通用题干但子题不同，不能误杀去重
+    const mat1 = questionFingerprint('material', '阅读以下材料，回答问题', [], [generic1]);
+    const mat2 = questionFingerprint('material', '阅读以下材料，回答问题', [], [generic2]);
+    const mat1Dup = questionFingerprint('material', '阅读以下材料，回答问题', [], [generic1]);
+    expect(mat1).not.toBe(mat2);
+    expect(mat1).toBe(mat1Dup);
   });
 
   it('converts simple JSON list into ParsedQuestion', () => {

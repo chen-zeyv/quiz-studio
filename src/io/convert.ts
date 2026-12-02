@@ -4,7 +4,9 @@ import { extractKnowledgeTags } from '../core/analysis';
 import { now, uid } from '../core/id';
 import { shouldLockOrder } from '../core/shuffle';
 import { db } from '../db/schema';
-import { ensureChapterPath, savePaper } from '../db/repo';
+import { commitStagedMedia, ensureChapterPath, savePaper } from '../db/repo';
+
+const MEDIA_REF_RE = /media:([0-9a-f]{64})/g;
 
 export interface ImportReport {
   added: number;
@@ -16,10 +18,15 @@ export interface ImportReport {
 }
 
 /**
- * 题目去重指纹：规范化题型 + 题干 + 排序后的选项。
- * 必须包含选项，避免“下列哪一句表述是错误的（）”这类同题干不同选项的题被误杀。
+ * 题目去重指纹：规范化题型 + 题干 + 排序后的选项（材料题同时纳入子题指纹）。
+ * 必须包含选项/子题，避免“下列哪一句表述是错误的（）”或“阅读以下材料，回答问题”被误杀。
  */
-export function questionFingerprint(type: QuestionType, stem: string, options: string[] = []): string {
+export function questionFingerprint(
+  type: QuestionType,
+  stem: string,
+  options: string[] = [],
+  childFingerprints: string[] = [],
+): string {
   const normStem = stem.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
   if (type === 'single' || type === 'multiple') {
     const normOpts = options
@@ -28,6 +35,9 @@ export function questionFingerprint(type: QuestionType, stem: string, options: s
       .sort()
       .join('|');
     return `${type}::${normStem}||${normOpts}`;
+  }
+  if (type === 'material' && childFingerprints.length > 0) {
+    return `${type}::${normStem}##${childFingerprints.join(';;')}`;
   }
   return `${type}::${normStem}`;
 }
@@ -120,11 +130,10 @@ export async function importParsed(bankId: string, items: ParsedQuestion[], opts
     }
     for (const q of existing) {
       if (q.parentId) continue;
-      const fp = questionFingerprint(q.type, q.stem, q.options.map((o) => o.text));
-      const ids =
-        q.type === 'material'
-          ? (childrenByParent.get(q.id) ?? []).sort((a, b) => a.createdAt - b.createdAt).map((c) => c.id)
-          : [q.id];
+      const sortedChildren = q.type === 'material' ? (childrenByParent.get(q.id) ?? []).sort((a, b) => a.createdAt - b.createdAt) : [];
+      const childFps = sortedChildren.map((c) => questionFingerprint(c.type, c.stem, c.options.map((o) => o.text)));
+      const fp = questionFingerprint(q.type, q.stem, q.options.map((o) => o.text), childFps);
+      const ids = q.type === 'material' ? sortedChildren.map((c) => c.id) : [q.id];
       if (!existingByFp.has(fp)) existingByFp.set(fp, ids);
     }
   }
@@ -134,9 +143,10 @@ export async function importParsed(bankId: string, items: ParsedQuestion[], opts
   }
 
   for (const p of items) {
+    const pChildFps = p.type === 'material' ? p.children.map((c) => questionFingerprint(c.type, c.stem, c.options)) : [];
+    const pFp = opts.dedupe ? questionFingerprint(p.type, p.stem, p.options, pChildFps) : '';
     if (opts.dedupe) {
-      const fp = questionFingerprint(p.type, p.stem, p.options);
-      const reusedIds = existingByFp.get(fp);
+      const reusedIds = existingByFp.get(pFp);
       if (reusedIds) {
         skipped += p.type === 'material' ? Math.max(1, p.children.length) : 1;
         paperQuestionIds.push(...reusedIds);
@@ -152,11 +162,16 @@ export async function importParsed(bankId: string, items: ParsedQuestion[], opts
     const unitIds = qs.filter((q) => q.type !== 'material').map((q) => q.id);
     paperQuestionIds.push(...unitIds);
     if (opts.dedupe) {
-      const fp = questionFingerprint(p.type, p.stem, p.options);
-      existingByFp.set(fp, unitIds);
+      existingByFp.set(pFp, unitIds);
     }
   }
   if (out.length) {
+    const usedMedia = new Set<string>();
+    for (const q of out) {
+      const joined = [q.stem, q.analysis, ...q.options.map((o) => o.text), ...q.answer].join('\n');
+      for (const m of joined.matchAll(MEDIA_REF_RE)) usedMedia.add(m[1]);
+    }
+    if (usedMedia.size) await commitStagedMedia(usedMedia);
     await db.questions.bulkAdd(out);
     await db.banks.update(bankId, { updatedAt: now() });
   }

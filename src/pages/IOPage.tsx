@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type QuestionType } from '../db/types';
-import { createBank } from '../db/repo';
+import { clearStagedMedia, createBank } from '../db/repo';
 import { applyDetachedAnswers, parseQuestionText, type ParsedQuestion } from '../core/textParser';
 import { triggerFeedback } from '../core/feedback';
 import { importParsed } from '../io/convert';
@@ -126,6 +126,16 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
   const [busy, setBusy] = useState(false);
   const [mergeReport, setMergeReport] = useState<MergeReport | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const entriesRef = useRef<ParsedFileEntry[]>(entries);
+  entriesRef.current = entries;
+
+  // 离开导入页时自动清理未确认导入的预览暂存图片，避免内存驻留
+  useEffect(() => {
+    return () => {
+      const hashes = entriesRef.current.flatMap((e) => e.stagedMediaHashes ?? []);
+      if (hashes.length) clearStagedMedia(hashes);
+    };
+  }, []);
 
   useEffect(() => {
     if (!target && banks.length && !initialBankId) setTarget(banks[0].id);
@@ -434,6 +444,8 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                       <button
                         type="button"
                         onClick={() => {
+                          const hashes = entries.flatMap((x) => x.stagedMediaHashes ?? []);
+                          if (hashes.length) clearStagedMedia(hashes);
                           setEntries([]);
                           setActiveId(null);
                         }}
@@ -489,6 +501,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                             title="移除"
                             onClick={(ev) => {
                               ev.stopPropagation();
+                              if (e.stagedMediaHashes?.length) clearStagedMedia(e.stagedMediaHashes);
                               setEntries((prev) => prev.filter((x) => x.id !== e.id));
                               if (activeId === e.id) setActiveId(null);
                             }}

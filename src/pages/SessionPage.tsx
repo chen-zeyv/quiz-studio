@@ -38,6 +38,94 @@ import { Badge, Button, EmptyState, IconButton, Kbd, Textarea, confirmDialog, cx
 
 const snapshotOf = (q: Question) => ({ stem: q.stem, options: q.options, answer: q.answer, type: q.type });
 
+/** 检测触摸起点是否位于输入框或可横向滚动的容器（代码块/表格/公式），避免切题手势抢占 */
+function shouldIgnoreSwipe(target: EventTarget | null, boundary: HTMLElement | null): boolean {
+  let el = target instanceof HTMLElement ? target : null;
+  while (el && el !== boundary) {
+    const tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+    if (el.scrollWidth > el.clientWidth + 2) {
+      const ox = window.getComputedStyle(el).overflowX;
+      if (ox === 'auto' || ox === 'scroll' || tag === 'PRE' || tag === 'TABLE' || el.classList.contains('katex-display')) {
+        return true;
+      }
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
+/** 独立模考计时器：内部维护每秒 tick 并通过 ref 回写 elapsedSec，避免每秒触发整页与答题卡重渲染 */
+function ExamTimer({
+  sessionId,
+  initialElapsedSec,
+  durationMin,
+  paused,
+  elapsedSecRef,
+  dirtyRef,
+  onTogglePause,
+  onTimeUp,
+}: {
+  sessionId: string;
+  initialElapsedSec: number;
+  durationMin: number;
+  paused: boolean;
+  elapsedSecRef: React.MutableRefObject<number>;
+  dirtyRef: React.MutableRefObject<boolean>;
+  onTogglePause: () => void;
+  onTimeUp: () => void;
+}) {
+  const [sec, setSec] = useState(initialElapsedSec);
+  const onTimeUpRef = useRef(onTimeUp);
+  onTimeUpRef.current = onTimeUp;
+  const firedRef = useRef(false);
+
+  useEffect(() => {
+    setSec(initialElapsedSec);
+    elapsedSecRef.current = initialElapsedSec;
+    firedRef.current = false;
+  }, [sessionId, initialElapsedSec, elapsedSecRef]);
+
+  useEffect(() => {
+    if (paused) return;
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      setSec((prev) => {
+        const next = prev + 1;
+        elapsedSecRef.current = next;
+        dirtyRef.current = true;
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [paused, elapsedSecRef, dirtyRef]);
+
+  const remaining = durationMin > 0 ? durationMin * 60 - sec : null;
+  useEffect(() => {
+    if (remaining !== null && remaining <= 0 && !firedRef.current) {
+      firedRef.current = true;
+      onTimeUpRef.current();
+    }
+  }, [remaining]);
+
+  return (
+    <div className="flex items-center gap-1">
+      <div
+        className={cx(
+          'flex items-center gap-1 rounded-theme px-2 py-1 font-mono text-xs font-semibold sm:text-sm',
+          paused ? 'bg-warn-soft text-warn' : remaining !== null && remaining < 300 ? 'bg-bad-soft text-bad' : 'bg-surface2',
+        )}
+      >
+        <Clock size={14} />
+        {remaining !== null ? formatDuration(Math.max(0, remaining)) : formatDuration(sec)}
+      </div>
+      <IconButton title={paused ? '继续 (P)' : '暂停 (P)'} onClick={onTogglePause}>
+        {paused ? <Play size={16} className="text-primary" /> : <Pause size={16} />}
+      </IconButton>
+    </div>
+  );
+}
+
 export function SessionPage({ sessionId }: { sessionId: string }) {
   const { navigate, prefs, setPrefs } = useUI();
   const [s, setS] = useState<Session | null>(null);
@@ -58,6 +146,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
 
   const sRef = useRef<Session | null>(null);
   sRef.current = s;
+  const elapsedSecRef = useRef(0);
   const dirty = useRef(false);
   const finished = useRef(false);
   const enterAt = useRef(Date.now());
@@ -79,7 +168,9 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       const ss = await db.sessions.get(sessionId);
       if (!ss) return setMissing(true);
       if (ss.status === 'finished') return navigate({ name: 'result', sessionId });
-      setS({ ...ss, elapsedSec: ss.elapsedSec ?? 0 });
+      const initSec = ss.elapsedSec ?? 0;
+      elapsedSecRef.current = initSec;
+      setS({ ...ss, elapsedSec: initSec });
       setRules(await getGrading(ss.bankId, ss.paperId));
       enterAt.current = Date.now();
     })();
@@ -89,7 +180,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const flush = useCallback(() => {
     if (dirty.current && sRef.current && !finished.current) {
       dirty.current = false;
-      saveSession(sRef.current);
+      saveSession({ ...sRef.current, elapsedSec: elapsedSecRef.current });
     }
   }, []);
   useEffect(() => {
@@ -162,17 +253,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     };
   }, [s?.id, paused]);
 
-  // ── 模考计时（页面不可见或手动暂停时暂停） ──
-  useEffect(() => {
-    if (!s || s.kind !== 'exam' || paused) return;
-    const t = setInterval(() => {
-      if (document.visibilityState === 'visible') update((cur) => ({ ...cur, elapsedSec: cur.elapsedSec + 1 }));
-    }, 1000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s?.id, s?.kind, paused, update]);
-
-  const remaining = s && s.durationMin > 0 ? s.durationMin * 60 - s.elapsedSec : null;
+  // 模考计时已抽离至独立 <ExamTimer /> 子组件，避免每秒 tick 触发整页重渲染
 
   /** 离开当前题时累计用时（练习已提交的题或暂停中不再计时） */
   const accrueTime = useCallback(
@@ -363,7 +444,8 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         return navigate({ name: 'bank', bankId: cur.bankId });
       }
       finished.current = true;
-      const next = paused ? cur : accrueTime(cur);
+      const base = paused ? cur : accrueTime(cur);
+      const next = { ...base, elapsedSec: elapsedSecRef.current };
       const { result, per } = computeResult(next, qmap, rules);
       if (next.kind === 'exam') {
         const t = Date.now();
@@ -401,10 +483,6 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     },
     [qmap, rules, navigate, accrueTime, clearAutoNext, paused],
   );
-
-  useEffect(() => {
-    if (remaining !== null && remaining <= 0 && s?.status === 'active') finish(true);
-  }, [remaining, s?.status, finish]);
 
   // ── 快捷键 ──
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -557,12 +635,24 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const doneCount = isExam || isMemorize ? s.questionIds.filter((id) => statusOf(id) !== 'none').length : Object.keys(s.submitted).length;
   const allDone = !isExam && !isMemorize && s.questionIds.every((id) => s.submitted[id]);
   const curGrade = reveal && !isMemorize ? grade(q, response, rules, s.selfGrades[qid]) : null;
-  const elimSet = new Set(eliminated[qid] ?? []);
+  const elimList = eliminated[qid];
+  const elimSet = useMemo(() => new Set(elimList ?? []), [elimList]);
+  const handleToggleEliminate = useCallback(
+    (oid: string) =>
+      setEliminated((m) => {
+        const set = new Set(m[qid] ?? []);
+        if (set.has(oid)) set.delete(oid);
+        else set.add(oid);
+        return { ...m, [qid]: Array.from(set) };
+      }),
+    [qid],
+  );
 
   const exitSession = async () => {
     clearAutoNext();
     if (sRef.current && !finished.current) {
-      const next = paused ? sRef.current : accrueTime(sRef.current);
+      const base = paused ? sRef.current : accrueTime(sRef.current);
+      const next = { ...base, elapsedSec: elapsedSecRef.current };
       sRef.current = next;
       dirty.current = false;
       await saveSession(next);
@@ -592,20 +682,16 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
           </button>
         </div>
         {isExam && (
-          <div className="flex items-center gap-1">
-            <div
-              className={cx(
-                'flex items-center gap-1 rounded-theme px-2 py-1 font-mono text-xs font-semibold sm:text-sm',
-                paused ? 'bg-warn-soft text-warn' : remaining !== null && remaining < 300 ? 'bg-bad-soft text-bad' : 'bg-surface2',
-              )}
-            >
-              <Clock size={14} />
-              {remaining !== null ? formatDuration(remaining) : formatDuration(s.elapsedSec)}
-            </div>
-            <IconButton title={paused ? '继续 (P)' : '暂停 (P)'} onClick={togglePause}>
-              {paused ? <Play size={16} className="text-primary" /> : <Pause size={16} />}
-            </IconButton>
-          </div>
+          <ExamTimer
+            sessionId={s.id}
+            initialElapsedSec={s.elapsedSec}
+            durationMin={s.durationMin}
+            paused={paused}
+            elapsedSecRef={elapsedSecRef}
+            dirtyRef={dirty}
+            onTogglePause={togglePause}
+            onTimeUp={() => finish(true)}
+          />
         )}
         {!isExam && !isMemorize && combo >= 2 && (
           <div
@@ -662,7 +748,10 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         <div
           className="flex min-w-0 flex-1 flex-col"
           onTouchStart={(e) => {
-            if (e.touches.length !== 1) return;
+            if (e.touches.length !== 1 || shouldIgnoreSwipe(e.target, e.currentTarget)) {
+              touchStart.current = null;
+              return;
+            }
             touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
           }}
           onTouchEnd={(e) => {
@@ -670,6 +759,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
             const dx = e.changedTouches[0].clientX - touchStart.current.x;
             const dy = e.changedTouches[0].clientY - touchStart.current.y;
             touchStart.current = null;
+            if (window.getSelection?.()?.toString().trim()) return;
             if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
               triggerFeedback('tap');
               if (dx < 0) {
@@ -720,14 +810,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                 compactMemorize={isMemorize && compactMemorize}
                 analysisDefaultOpen={curGrade ? !curGrade.correct : true}
                 eliminated={elimSet}
-                onToggleEliminate={(oid) =>
-                  setEliminated((m) => {
-                    const set = new Set(m[qid] ?? []);
-                    if (set.has(oid)) set.delete(oid);
-                    else set.add(oid);
-                    return { ...m, [qid]: Array.from(set) };
-                  })
-                }
+                onToggleEliminate={handleToggleEliminate}
                 selfGrade={s.selfGrades[qid] ?? null}
                 onSelfGrade={!isMemorize && !isExam ? onSelfGrade : undefined}
                 gradingRules={rules}

@@ -1,7 +1,7 @@
 import type { GradingRules, Question, SelfGrade } from '../db/types';
 
 export interface GradeResult {
-  /** null 表示需要人工自评（主观题） */
+  /** null 表示需要人工自评（主观题）或题目未设置答案 */
   correct: boolean | null;
   /** 得分比例 0~1 */
   ratio: number;
@@ -24,8 +24,8 @@ export function blankAlternatives(answer: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-/** 二分图最大匹配（匈牙利算法），用于无序多空填空题的精确判分 */
-function maxBipartiteMatch(adj: number[][], rightCount: number): number {
+/** 二分图最大匹配（匈牙利算法），返回每个左侧节点（用户作答空）是否成功匹配 */
+function bipartiteMatchFlags(adj: number[][], rightCount: number): boolean[] {
   const matchR = new Array<number>(rightCount).fill(-1);
   const dfs = (u: number, visited: boolean[]): boolean => {
     for (const v of adj[u]) {
@@ -38,18 +38,21 @@ function maxBipartiteMatch(adj: number[][], rightCount: number): number {
     }
     return false;
   };
-  let matched = 0;
   for (let u = 0; u < adj.length; u++) {
-    if (dfs(u, new Array<boolean>(rightCount).fill(false))) matched++;
+    dfs(u, new Array<boolean>(rightCount).fill(false));
   }
-  return matched;
+  const matchedLeft = new Array<boolean>(adj.length).fill(false);
+  for (const u of matchR) {
+    if (u >= 0) matchedLeft[u] = true;
+  }
+  return matchedLeft;
 }
 
-function gradeFill(q: Question, response: string[], rules: GradingRules): GradeResult {
+/** 逐空判定填空题每空是否正确（无序模式与判分复用同一二分图最大匹配，确保 UI 与得分一致） */
+export function gradeFillBlanks(q: Question, response: string[], rules: GradingRules): boolean[] {
   const blanks = q.answer.map((a) => blankAlternatives(a).map((x) => normalizeFill(x, rules)));
   const given = q.answer.map((_, i) => normalizeFill(response[i] ?? '', rules));
-  if (blanks.length === 0) return { correct: null, ratio: 0 };
-  let matched = 0;
+  if (blanks.length === 0) return [];
   if (rules.fillOrderless) {
     // 多空可互换顺序：二分图最大匹配，避免候选答案有交集时贪心误判
     const adj: number[][] = given.map((g) => {
@@ -60,13 +63,16 @@ function gradeFill(q: Question, response: string[], rules: GradingRules): GradeR
       });
       return edges;
     });
-    matched = maxBipartiteMatch(adj, blanks.length);
-  } else {
-    blanks.forEach((alts, i) => {
-      if (given[i] && alts.includes(given[i])) matched++;
-    });
+    return bipartiteMatchFlags(adj, blanks.length);
   }
-  const ratio = matched / blanks.length;
+  return blanks.map((alts, i) => Boolean(given[i] && alts.includes(given[i])));
+}
+
+function gradeFill(q: Question, response: string[], rules: GradingRules): GradeResult {
+  if (q.answer.length === 0) return { correct: null, ratio: 0 };
+  const flags = gradeFillBlanks(q, response, rules);
+  const matched = flags.filter(Boolean).length;
+  const ratio = matched / flags.length;
   return { correct: ratio === 1, ratio };
 }
 
@@ -96,6 +102,7 @@ export function grade(q: Question, response: string[], rules: GradingRules, self
   switch (q.type) {
     case 'single':
     case 'judge':
+      if (!q.answer.length || !q.answer[0]) return { correct: null, ratio: 0 };
       return response.length === 1 && response[0] === q.answer[0]
         ? { correct: true, ratio: 1 }
         : { correct: false, ratio: 0 };

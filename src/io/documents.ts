@@ -1,7 +1,7 @@
 import mammoth from 'mammoth';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { putMedia } from '../db/repo';
+import { stageMedia } from '../db/repo';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -12,6 +12,8 @@ export interface ExtractedDocument {
   warnings: string[];
   pageCount?: number;
   imageCount?: number;
+  /** 预览阶段暂存在内存的图片哈希，确认导入时再正式落盘 */
+  stagedMediaHashes?: string[];
 }
 
 /** 将 mammoth 产出的 HTML 还原为适合切题引擎的 Markdown / 纯文本行（保留标题与图片） */
@@ -88,6 +90,7 @@ export async function extractDocx(file: File): Promise<ExtractedDocument> {
   }
   const buf = await file.arrayBuffer();
   const warnings: string[] = [];
+  const stagedMediaHashes: string[] = [];
   let imageCount = 0;
 
   const result = await mammoth.convertToHtml(
@@ -97,7 +100,8 @@ export async function extractDocx(file: File): Promise<ExtractedDocument> {
         try {
           const imgBuf = await image.readAsArrayBuffer();
           const blob = new Blob([imgBuf], { type: image.contentType || 'image/png' });
-          const hash = await putMedia(blob);
+          const hash = await stageMedia(blob);
+          stagedMediaHashes.push(hash);
           imageCount++;
           return { src: `media:${hash}` };
         } catch {
@@ -109,7 +113,7 @@ export async function extractDocx(file: File): Promise<ExtractedDocument> {
 
   const text = htmlToMarkdownLines(result.value);
   if (!text) warnings.push('未从 Word 文档中提取到正文内容（请确认文件未加密且不是纯截图文档）');
-  return { text, warnings, imageCount };
+  return { text, warnings, imageCount, stagedMediaHashes };
 }
 
 /** 纯本地解析 PDF (.pdf)：按坐标重建行序，检测扫描件，并确保释放 PDF.js 内存 */

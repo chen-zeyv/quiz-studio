@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { db } from '../db/schema';
@@ -12,7 +12,7 @@ import { triggerFeedback } from '../core/feedback';
 import { getPlatform } from '../core/platform';
 import { MarkdownField } from './MarkdownField';
 import { flattenChapters } from './chapterUtils';
-import { Button, Field, IconButton, Input, Modal, Select, Textarea, Toggle, cx, toast } from './ui';
+import { Button, Field, IconButton, Input, Modal, Select, Textarea, Toggle, confirmDialog, cx, toast } from './ui';
 
 const TYPES: QuestionType[] = ['single', 'multiple', 'judge', 'fill', 'subjective', 'material'];
 
@@ -47,10 +47,25 @@ export function QuestionEditor({
   const [q, setQ] = useState<Question | null>(null);
   const [tagText, setTagText] = useState('');
   const [shuffleTouched, setShuffleTouched] = useState(false);
+  const initialSnapRef = useRef<string>('');
   const chapters = useLiveQuery(() => db.chapters.where('bankId').equals(bankId).toArray(), [bankId]) ?? [];
   const materials =
     useLiveQuery(() => db.questions.where('bankId').equals(bankId).filter((x) => x.type === 'material').toArray(), [bankId]) ?? [];
   const chapterOptions = useMemo(() => flattenChapters(chapters), [chapters]);
+
+  const snapOf = (item: Question, tagsStr: string) =>
+    JSON.stringify({
+      type: item.type,
+      stem: item.stem,
+      options: item.options,
+      answer: item.answer,
+      analysis: item.analysis,
+      chapterId: item.chapterId,
+      parentId: item.parentId,
+      difficulty: item.difficulty,
+      allowShuffle: item.allowShuffle,
+      tags: tagsStr,
+    });
 
   useEffect(() => {
     if (!open) return;
@@ -58,8 +73,10 @@ export function QuestionEditor({
     (async () => {
       const existing = questionId ? await db.questions.get(questionId) : undefined;
       const base = existing ? structuredClone(existing) : blankQuestion(bankId, defaultChapterId ?? null);
+      const initTags = base.tags.join(', ');
+      initialSnapRef.current = snapOf(base, initTags);
       setQ(base);
-      setTagText(base.tags.join(', '));
+      setTagText(initTags);
       if (existing) setShuffleTouched(true);
     })();
   }, [open, questionId, bankId, defaultChapterId]);
@@ -150,9 +167,22 @@ export function QuestionEditor({
       if (next.type === 'fill') next.answer = [''];
       if (next.type === 'subjective') next.answer = [''];
       if (next.type === 'judge') next.answer = [];
+      const nextTags = next.tags.join(', ');
+      initialSnapRef.current = snapOf(next, nextTags);
       setQ(next);
+      setTagText(nextTags);
       setShuffleTouched(false);
     } else onClose();
+  };
+
+  const isDirty = initialSnapRef.current !== '' && snapOf(q, tagText) !== initialSnapRef.current;
+  const requestClose = async () => {
+    if (!isDirty) return onClose();
+    const ok = await confirmDialog('放弃未保存的修改？', '当前题目内容有未保存的改动，关闭后将会丢失。', {
+      danger: true,
+      okText: '放弃修改',
+    });
+    if (ok) onClose();
   };
 
   const locked = shouldLockOrder(q.options);
@@ -160,12 +190,12 @@ export function QuestionEditor({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={requestClose}
       width={820}
       title={questionId ? `编辑题目 · v${q.version}` : '新建题目'}
       footer={
         <>
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={requestClose}>取消</Button>
           {!questionId && <Button onClick={() => save(true)}>保存并继续</Button>}
           <Button variant="primary" title={`保存 (${getPlatform().modKey === '⌘' ? '⌘S' : 'Ctrl+S'})`} onClick={() => save(false)}>
             保存

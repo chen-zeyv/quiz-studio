@@ -12,19 +12,36 @@ function shortHash(input: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-/** 构建时自动生成零依赖离线缓存 Service Worker（dist/sw.js） */
+/** 构建时自动剔除冗余 KaTeX 旧字体（.ttf/.woff）并生成零依赖离线缓存 Service Worker（dist/sw.js） */
 function offlineSwPlugin(): Plugin {
   return {
     name: 'quiz-studio-offline-sw',
     apply: 'build',
     generateBundle(_options, bundle) {
+      // 现代浏览器、Android WebView 与 Tauri WebView2 均原生支持 woff2，剔除 KaTeX .ttf/.woff 减少超 1MB 安装包体积
+      for (const key of Object.keys(bundle)) {
+        if (/KaTeX_.*\.(ttf|woff)$/i.test(key)) {
+          delete bundle[key];
+        } else if (key.endsWith('.css')) {
+          const item = bundle[key];
+          if (item.type === 'asset' && typeof item.source === 'string') {
+            item.source = item.source.replace(
+              /,url\([^)]*KaTeX_[^)]*\.(?:woff|ttf)\) format\(["'](?:woff|truetype)["']\)/gi,
+              '',
+            );
+          }
+        }
+      }
+
+      // 排除仅在导入文档时才按需加载的重型解析器（pdf/docx/xlsx/pdf.worker），由运行时 /assets/ 策略按需缓存
       const bundleAssets = Object.keys(bundle)
         .filter((f) => /\.(js|mjs|css|svg|woff2)$/i.test(f))
+        .filter((f) => !/(?:^|\/)(?:vendor-(?:pdf|docx|xlsx)|pdf\.worker)/i.test(f))
         .sort()
         .map((f) => `./${f}`);
 
       const precache = Array.from(
-        new Set(['./', './index.html', './manifest.webmanifest', './icon.svg', ...bundleAssets]),
+        new Set(['./', './index.html', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png', ...bundleAssets]),
       );
 
       const cacheName = `quiz-studio-${shortHash(precache.join('\n'))}`;

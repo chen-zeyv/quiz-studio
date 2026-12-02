@@ -9,12 +9,20 @@ import {
   type Question,
   type QuestionStat,
   type Session,
+  type Tombstone,
+  type TombstoneEntity,
 } from './types';
 import { now, sha256, uid } from '../core/id';
 import { deriveStats, emptyStat } from '../core/stats';
 import { shouldLockOrder } from '../core/shuffle';
 
 const MEDIA_REF_RE = /media:([0-9a-f]{64})/g;
+
+async function putTombstones(entries: { id: string; entity: TombstoneEntity }[], deletedAt = now()) {
+  if (!entries.length) return;
+  const rows: Tombstone[] = entries.map((e) => ({ id: e.id, entity: e.entity, deletedAt }));
+  await db.tombstones.bulkPut(rows);
+}
 
 // ───────────────────────── 题库 ─────────────────────────
 
@@ -36,10 +44,18 @@ export async function updateBank(id: string, patch: Partial<Omit<Bank, 'id'>>) {
 }
 
 export async function deleteBank(id: string) {
+  const t = now();
   await db.transaction(
     'rw',
-    [db.banks, db.chapters, db.questions, db.papers, db.attempts, db.stats, db.sessions, db.sourceFiles],
+    [db.banks, db.chapters, db.questions, db.papers, db.attempts, db.stats, db.sessions, db.sourceFiles, db.tombstones],
     async () => {
+      const [chapIds, qIds, paperIds, sessionIds, sfIds] = await Promise.all([
+        db.chapters.where('bankId').equals(id).primaryKeys(),
+        db.questions.where('bankId').equals(id).primaryKeys(),
+        db.papers.where('bankId').equals(id).primaryKeys(),
+        db.sessions.where('bankId').equals(id).primaryKeys(),
+        db.sourceFiles.where('bankId').equals(id).primaryKeys(),
+      ]);
       await db.chapters.where('bankId').equals(id).delete();
       await db.questions.where('bankId').equals(id).delete();
       await db.papers.where('bankId').equals(id).delete();
@@ -48,6 +64,17 @@ export async function deleteBank(id: string) {
       await db.sessions.where('bankId').equals(id).delete();
       await db.sourceFiles.where('bankId').equals(id).delete();
       await db.banks.delete(id);
+      await putTombstones(
+        [
+          { id, entity: 'bank' },
+          ...chapIds.map((cid) => ({ id: cid, entity: 'chapter' as const })),
+          ...qIds.map((qid) => ({ id: qid, entity: 'question' as const })),
+          ...paperIds.map((pid) => ({ id: pid, entity: 'paper' as const })),
+          ...sessionIds.map((sid) => ({ id: sid, entity: 'session' as const })),
+          ...sfIds.map((fid) => ({ id: fid, entity: 'sourceFile' as const })),
+        ],
+        t,
+      );
     },
   );
   await cleanupOrphanMedia();
@@ -56,14 +83,16 @@ export async function deleteBank(id: string) {
 /** 删除题库内的某个来源文件记录，可选是否一并删除其导入的题目与关联套卷（原子事务） */
 export async function deleteSourceFile(fileId: string, deleteRelatedQuestions: boolean) {
   let deletedIds: string[] = [];
+  const t = now();
   await db.transaction(
     'rw',
-    [db.sourceFiles, db.questions, db.stats, db.attempts, db.papers],
+    [db.sourceFiles, db.questions, db.stats, db.attempts, db.papers, db.tombstones],
     async () => {
       const sf = await db.sourceFiles.get(fileId);
       if (!sf) return;
       const qs = await db.questions.where('sourceFileId').equals(fileId).toArray();
       const ids = qs.map((q) => q.id);
+      const tombs: { id: string; entity: TombstoneEntity }[] = [{ id: fileId, entity: 'sourceFile' }];
       if (deleteRelatedQuestions && ids.length) {
         const children = await db.questions.where('parentId').anyOf(ids).primaryKeys();
         deletedIds = Array.from(new Set([...ids, ...children]));
@@ -71,19 +100,22 @@ export async function deleteSourceFile(fileId: string, deleteRelatedQuestions: b
         await db.questions.bulkDelete(deletedIds);
         await db.stats.bulkDelete(deletedIds);
         await db.attempts.where('questionId').anyOf(deletedIds).delete();
-        if (sf.paperId) await db.papers.delete(sf.paperId);
+        deletedIds.forEach((qid) => tombs.push({ id: qid, entity: 'question' }));
+        if (sf.paperId) {
+          await db.papers.delete(sf.paperId);
+          tombs.push({ id: sf.paperId, entity: 'paper' });
+        }
         // 清理同题库其他套卷中引用了已删题目的条目
         const papers = await db.papers.where('bankId').equals(sf.bankId).toArray();
-        const t = now();
         const changedPapers = papers
           .filter((p) => p.items.some((it) => delSet.has(it.questionId)))
           .map((p) => ({ ...p, items: p.items.filter((it) => !delSet.has(it.questionId)), updatedAt: t }));
         if (changedPapers.length) await db.papers.bulkPut(changedPapers);
       } else if (ids.length) {
-        const t = now();
         await db.questions.bulkPut(qs.map((q) => ({ ...q, sourceFileId: null, updatedAt: t })));
       }
       await db.sourceFiles.delete(fileId);
+      await putTombstones(tombs, t);
     },
   );
   if (deletedIds.length) await cleanupOrphanMedia();
@@ -140,10 +172,11 @@ export async function deleteChapter(id: string) {
   const all = await db.chapters.where('bankId').equals(ch.bankId).toArray();
   const ids = descendantChapterIds(all, id);
   const t = now();
-  await db.transaction('rw', [db.chapters, db.questions], async () => {
+  await db.transaction('rw', [db.chapters, db.questions, db.tombstones], async () => {
     const qs = await db.questions.where('chapterId').anyOf(ids).toArray();
     await db.questions.bulkPut(qs.map((q) => ({ ...q, chapterId: null, updatedAt: t })));
     await db.chapters.bulkDelete(ids);
+    await putTombstones(ids.map((cid) => ({ id: cid, entity: 'chapter' })), t);
   });
 }
 
@@ -222,7 +255,8 @@ export function autoAllowShuffle(q: Pick<Question, 'options'>): boolean {
 /** 删除题目并级联清理子题、统计、作答记录、套卷引用与孤儿图片 */
 export async function deleteQuestions(ids: string[]) {
   if (!ids.length) return;
-  await db.transaction('rw', [db.questions, db.stats, db.attempts, db.papers, db.sourceFiles], async () => {
+  const t = now();
+  await db.transaction('rw', [db.questions, db.stats, db.attempts, db.papers, db.sourceFiles, db.tombstones], async () => {
     const targets = (await db.questions.bulkGet(ids)).filter((q): q is Question => !!q);
     const children = await db.questions.where('parentId').anyOf(ids).toArray();
     const allQs = [...targets, ...children];
@@ -234,9 +268,9 @@ export async function deleteQuestions(ids: string[]) {
     await db.questions.bulkDelete(allIds);
     await db.stats.bulkDelete(allIds);
     await db.attempts.where('questionId').anyOf(allIds).delete();
+    await putTombstones(allIds.map((qid) => ({ id: qid, entity: 'question' })), t);
 
     // 同步清理套卷中的已删题引用
-    const t = now();
     if (bankIds.length) {
       const papers = await db.papers.where('bankId').anyOf(bankIds).toArray();
       const changed = papers
@@ -295,6 +329,14 @@ export async function savePaper(p: Paper) {
   await db.papers.put({ ...p, updatedAt: now() });
 }
 
+export async function deletePaper(id: string) {
+  const t = now();
+  await db.transaction('rw', [db.papers, db.tombstones], async () => {
+    await db.papers.delete(id);
+    await putTombstones([{ id, entity: 'paper' }], t);
+  });
+}
+
 // ───────────────────────── 统计 / 作答 ─────────────────────────
 
 export async function getStat(questionId: string, bankId: string): Promise<QuestionStat> {
@@ -303,12 +345,14 @@ export async function getStat(questionId: string, bankId: string): Promise<Quest
 
 export async function toggleStar(questionId: string, bankId: string) {
   const s = await getStat(questionId, bankId);
-  await db.stats.put({ ...s, starred: !s.starred, updatedAt: now() });
+  const t = now();
+  await db.stats.put({ ...s, starred: !s.starred, starredUpdatedAt: t, updatedAt: t });
 }
 
 export async function saveNote(questionId: string, bankId: string, note: string) {
   const s = await getStat(questionId, bankId);
-  await db.stats.put({ ...s, note, updatedAt: now() });
+  const t = now();
+  await db.stats.put({ ...s, note, noteUpdatedAt: t, updatedAt: t });
 }
 
 /** 手动移出错题本并记录时间戳，防止后续重算统计时被旧作答记录重新拉回 */
@@ -365,14 +409,63 @@ export async function patchSession(id: string, patch: Partial<Session>) {
 }
 
 export async function deleteSession(id: string) {
-  await db.sessions.delete(id);
+  const t = now();
+  await db.transaction('rw', [db.sessions, db.tombstones], async () => {
+    await db.sessions.delete(id);
+    await putTombstones([{ id, entity: 'session' }], t);
+  });
 }
 
 // ───────────────────────── 媒体与数据清理 ─────────────────────────
 
+/** 预览阶段暂存的图片（仅存内存，用户确认导入后才落盘至 IndexedDB，避免取消导入堆积孤儿图） */
+const stagedMediaMap = new Map<string, Blob>();
+
+export async function stageMedia(file: Blob): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const hash = await sha256(buf);
+  if (!stagedMediaMap.has(hash)) {
+    stagedMediaMap.set(hash, file);
+  }
+  return hash;
+}
+
+/** 将指定哈希集合中的暂存图片批量落盘至 IndexedDB，并释放对应暂存引用 */
+export async function commitStagedMedia(hashes: Iterable<string>): Promise<number> {
+  const unique = Array.from(new Set(hashes)).filter((h) => stagedMediaMap.has(h));
+  if (!unique.length) return 0;
+  const existing = await db.media.bulkGet(unique);
+  const toPut: { hash: string; mime: string; blob: Blob; createdAt: number }[] = [];
+  const t = now();
+  unique.forEach((h, i) => {
+    const blob = stagedMediaMap.get(h);
+    stagedMediaMap.delete(h);
+    if (!blob || existing[i]) return;
+    toPut.push({ hash: h, mime: blob.type || 'application/octet-stream', blob, createdAt: t });
+  });
+  if (toPut.length) await db.media.bulkPut(toPut);
+  return toPut.length;
+}
+
+/** 清理未导入的暂存图片及对应 Object URL */
+export function clearStagedMedia(hashes?: Iterable<string>) {
+  if (!hashes) {
+    const all = Array.from(stagedMediaMap.keys());
+    stagedMediaMap.clear();
+    if (all.length) revokeMediaUrls(all);
+    return;
+  }
+  const removed: string[] = [];
+  for (const h of hashes) {
+    if (stagedMediaMap.delete(h)) removed.push(h);
+  }
+  if (removed.length) revokeMediaUrls(removed);
+}
+
 export async function putMedia(file: Blob): Promise<string> {
   const buf = await file.arrayBuffer();
   const hash = await sha256(buf);
+  stagedMediaMap.delete(hash);
   if (!(await db.media.get(hash))) {
     await db.media.put({ hash, mime: file.type || 'application/octet-stream', blob: file, createdAt: now() });
   }
@@ -384,8 +477,9 @@ const mediaUrlCache = new Map<string, string>();
 export async function mediaUrl(hash: string): Promise<string | null> {
   const cached = mediaUrlCache.get(hash);
   if (cached) return cached;
-  const m = await db.media.get(hash);
-  if (!m) return null;
+  const staged = stagedMediaMap.get(hash);
+  const blob = staged ?? (await db.media.get(hash))?.blob;
+  if (!blob) return null;
   if (mediaUrlCache.size >= MAX_MEDIA_URLS) {
     const oldest = mediaUrlCache.keys().next().value;
     if (oldest) {
@@ -394,7 +488,7 @@ export async function mediaUrl(hash: string): Promise<string | null> {
       mediaUrlCache.delete(oldest);
     }
   }
-  const url = URL.createObjectURL(m.blob);
+  const url = URL.createObjectURL(blob);
   mediaUrlCache.set(hash, url);
   return url;
 }
@@ -414,29 +508,29 @@ export function revokeMediaUrls(hashes?: string[]) {
   }
 }
 
-/** 扫描并清理未被任何题目引用的孤儿图片，同时回收对应 Object URL */
+/** 扫描并清理未被任何题目引用的孤儿图片（仅先读主键哈希，避免全量拉取二进制 Blob） */
 export async function cleanupOrphanMedia(): Promise<{ removedCount: number; freedBytes: number }> {
-  const [questions, mediaItems] = await Promise.all([db.questions.toArray(), db.media.toArray()]);
-  if (!mediaItems.length) return { removedCount: 0, freedBytes: 0 };
+  const [questions, mediaKeys] = await Promise.all([db.questions.toArray(), db.media.toCollection().primaryKeys()]);
+  if (!mediaKeys.length) return { removedCount: 0, freedBytes: 0 };
   const used = new Set<string>();
   for (const q of questions) {
     const text = [q.stem, q.analysis, ...q.options.map((o) => o.text), ...q.answer].join('\n');
     for (const m of text.matchAll(MEDIA_REF_RE)) used.add(m[1]);
   }
-  const orphans = mediaItems.filter((m) => !used.has(m.hash));
-  if (!orphans.length) return { removedCount: 0, freedBytes: 0 };
-  const hashes = orphans.map((m) => m.hash);
-  const freedBytes = orphans.reduce((sum, m) => sum + (m.blob?.size ?? 0), 0);
-  await db.media.bulkDelete(hashes);
-  revokeMediaUrls(hashes);
-  return { removedCount: hashes.length, freedBytes };
+  const orphanHashes = mediaKeys.filter((h) => !used.has(h));
+  if (!orphanHashes.length) return { removedCount: 0, freedBytes: 0 };
+  const orphanItems = await db.media.bulkGet(orphanHashes);
+  const freedBytes = orphanItems.reduce((sum, m) => sum + (m?.blob?.size ?? 0), 0);
+  await db.media.bulkDelete(orphanHashes);
+  revokeMediaUrls(orphanHashes);
+  return { removedCount: orphanHashes.length, freedBytes };
 }
 
-/** 清空全部本地数据（包含所有 9 张表与媒体缓存） */
+/** 清空全部本地数据（包含所有表与媒体缓存） */
 export async function clearAllData() {
   await db.transaction(
     'rw',
-    [db.banks, db.chapters, db.questions, db.papers, db.attempts, db.stats, db.sessions, db.media, db.sourceFiles],
+    [db.banks, db.chapters, db.questions, db.papers, db.attempts, db.stats, db.sessions, db.media, db.sourceFiles, db.tombstones],
     async () => {
       await Promise.all([
         db.banks.clear(),
@@ -448,6 +542,7 @@ export async function clearAllData() {
         db.sessions.clear(),
         db.media.clear(),
         db.sourceFiles.clear(),
+        db.tombstones.clear(),
       ]);
     },
   );

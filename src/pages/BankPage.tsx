@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3,
@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type Paper, type Question, type QuestionStat, type QuestionType, type SessionKind, type SourceFile } from '../db/types';
-import { batchUpdateQuestions, deleteBank, deleteQuestions, deleteSourceFile, descendantChapterIds, renameTag, toggleStar } from '../db/repo';
+import { batchUpdateQuestions, deleteBank, deletePaper, deleteQuestions, deleteSourceFile, descendantChapterIds, renameTag, toggleStar } from '../db/repo';
 import { isReviewDue } from '../core/stats';
 import { computeKnowledgeDiagnostics, parseAnalysisSections } from '../core/analysis';
 import { triggerFeedback } from '../core/feedback';
@@ -76,6 +76,11 @@ export function BankPage({ bankId }: { bankId: string }) {
   const [chapter, setChapter] = useState('');
   const [fileFilter, setFileFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 150);
+    return () => window.clearTimeout(t);
+  }, [search]);
   const [typeFilter, setTypeFilter] = useState<QuestionType | ''>('');
   const [statusFilter, setStatusFilter] = useState<'' | 'unanswered' | 'wrong' | 'starred' | 'due'>('');
   const [tagFilter, setTagFilter] = useState('');
@@ -127,7 +132,7 @@ export function BankPage({ bankId }: { bankId: string }) {
 
   const filtered = useMemo(() => {
     const chapterSet = chapter && chapter !== '__none__' ? new Set(descendantChapterIds(chapters, chapter)) : null;
-    const kw = search.trim().toLowerCase();
+    const kw = debouncedSearch.trim().toLowerCase();
     const nowMs = Date.now();
     const list = questions.filter((q) => {
       const cid = q.chapterId ?? (q.parentId ? qmap.get(q.parentId)?.chapterId : null) ?? null;
@@ -155,7 +160,7 @@ export function BankPage({ bankId }: { bankId: string }) {
       const pb = b.parentId ? qmap.get(b.parentId) : undefined;
       return (pa ?? a).createdAt - (pb ?? b).createdAt || (pa ? a.createdAt : 0) - (pb ? b.createdAt : 0);
     });
-  }, [questions, chapters, chapter, fileFilter, search, typeFilter, statusFilter, tagFilter, qmap, data?.stats]);
+  }, [questions, chapters, chapter, fileFilter, debouncedSearch, typeFilter, statusFilter, tagFilter, qmap, data?.stats]);
 
   if (bank === undefined || !data) return <div className="p-8 text-sm text-muted">加载中…</div>;
   if (bank === null) {
@@ -618,7 +623,7 @@ export function BankPage({ bankId }: { bankId: string }) {
           onHistory={setHistoryPaper}
           onPrint={setPrintPaper}
           onDelete={async (p) => {
-            if (await confirmDialog(`删除套卷「${p.name}」？`, '只删除套卷编排，题目本身与作答记录保留。', { danger: true, okText: '删除' })) await db.papers.delete(p.id);
+            if (await confirmDialog(`删除套卷「${p.name}」？`, '只删除套卷编排，题目本身与作答记录保留。', { danger: true, okText: '删除' })) await deletePaper(p.id);
           }}
           onCreate={() => {
             setTab('questions');
