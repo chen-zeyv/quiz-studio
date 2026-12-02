@@ -306,6 +306,37 @@ describe('解析字段提取（同行多字段 / 别名 / 裸标签）', () => {
       expect(items[1].stem).toBe('下列说法错误的是');
     });
   });
+
+  describe('题干括号内嵌答案提取与防泄题遮盖', () => {
+    it('自动提取并遮盖题干末尾单选答案（B）', () => {
+      const { items, warnings } = parseQuestionText(
+        '1. 利用人工智能预测蛋白质三维结构说明（B）\nA. 人工智能可以取代人类意识\nB. 实践工具延伸了人类认识器官\nC. 科学发现不再依赖实践\nD. 真理是主观的',
+      );
+      expect(warnings).toEqual([]);
+      expect(items[0].type).toBe('single');
+      expect(items[0].stem).toBe('利用人工智能预测蛋白质三维结构说明（　）');
+      expect(items[0].answer).toEqual(['1']);
+    });
+
+    it('同时存在题干（B）和独立【答案】B 时，仍遮盖题干防泄题', () => {
+      const { items } = parseQuestionText(
+        '1. 利用人工智能预测蛋白质三维结构说明（B）\nA. 甲\nB. 乙\nC. 丙\nD. 丁\n答案：B\n解析：科技赋能认识。',
+      );
+      expect(items[0].stem).toBe('利用人工智能预测蛋白质三维结构说明（　）');
+      expect(items[0].answer).toEqual(['1']);
+      expect(items[0].analysis).toBe('科技赋能认识。');
+    });
+
+    it('支持多选内嵌（A、C）与判断内嵌（√）且不误伤如图(A)所示', () => {
+      const { items, warnings } = parseQuestionText(
+        '1. 下列属于马克思主义基本立场的是（A、C）。\nA. 人民立场\nB. 唯心主义\nC. 实践观点\nD. 宿命论\n2. 实践是检验真理的唯一标准。（√）\n3. 如图(A)所示，该电路中电流方向为（ ）\nA. 顺时针\nB. 逆时针\n答案：B',
+      );
+      expect(warnings).toEqual([]);
+      expect(items[0]).toMatchObject({ type: 'multiple', stem: '下列属于马克思主义基本立场的是（　）。', answer: ['0', '2'] });
+      expect(items[1]).toMatchObject({ type: 'judge', stem: '实践是检验真理的唯一标准。（　）', answer: ['true'] });
+      expect(items[2]).toMatchObject({ type: 'single', stem: '如图(A)所示，该电路中电流方向为（ ）', answer: ['1'] });
+    });
+  });
 });
 
 

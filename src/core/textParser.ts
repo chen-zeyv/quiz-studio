@@ -289,6 +289,63 @@ function parseChoiceLetters(raw: string): string[] {
   return Array.from(new Set(letters.split(''))).sort();
 }
 
+const RE_END_CHOICE_PAREN = /[（(]\s*([A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*)\s*[)）](\s*[。？?！!：:．.]?\s*)$/;
+const RE_ANY_CHOICE_PAREN = /[（(]\s*([A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*)\s*[)）]/g;
+const RE_CHOICE_PAREN_FALSE_PREFIX = /(?:图|表|式|第|选项|维生素|附录|方案)\s*$/;
+const RE_END_JUDGE_PAREN = /[（(]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）](\s*[。？?！!．.]?\s*)$/;
+
+/**
+ * 识别并遮盖题干括号里自带的答案（如 “……说明（B）”、“……的是（ABC）。”、“……。（√）”）：
+ * - 选择题：仅当括号内字母全部落在当前选项范围内才提取，并替换为 “（　）” 防泄题；
+ * - 若同时存在独立的“答案：B”行，仍会遮盖题干里残留的“（B）”。
+ */
+function extractInlineChoiceAnswer(stem: string, optionCount: number, explicitAnswerText: string): { stem: string; letters: string[] } {
+  const isValid = (letters: string[]) => letters.length > 0 && letters.every((l) => l.charCodeAt(0) - 65 < optionCount);
+  const explicitLetters = parseChoiceLetters(explicitAnswerText);
+
+  // 1) 优先匹配题干末尾括号（最常见：“……说明（B）”、“……的是（ABC）。”）
+  const endMatch = stem.match(RE_END_CHOICE_PAREN);
+  if (endMatch && endMatch.index !== undefined) {
+    const letters = parseChoiceLetters(endMatch[1]);
+    const prefix = stem.slice(0, endMatch.index);
+    if (isValid(letters) && !RE_CHOICE_PAREN_FALSE_PREFIX.test(prefix)) {
+      const masked = `${prefix}（　）${endMatch[2] ?? ''}`;
+      return { stem: masked, letters };
+    }
+  }
+
+  // 2) 其次匹配题干中段括号（如 “在（ B ）中……”），要求无歧义或与显式答案完全一致
+  const matches = Array.from(stem.matchAll(RE_ANY_CHOICE_PAREN)).filter((m) => {
+    const idx = m.index ?? 0;
+    const prefix = stem.slice(0, idx);
+    return isValid(parseChoiceLetters(m[1])) && !RE_CHOICE_PAREN_FALSE_PREFIX.test(prefix);
+  });
+  if (matches.length > 0) {
+    const target =
+      explicitLetters.length > 0
+        ? matches.find((m) => parseChoiceLetters(m[1]).join('') === explicitLetters.join(''))
+        : matches.length === 1
+          ? matches[0]
+          : undefined;
+    if (target && target.index !== undefined) {
+      const letters = parseChoiceLetters(target[1]);
+      const masked = `${stem.slice(0, target.index)}（　）${stem.slice(target.index + target[0].length)}`;
+      return { stem: masked, letters };
+    }
+  }
+
+  return { stem, letters: [] };
+}
+
+function extractInlineJudgeAnswer(stem: string): { stem: string; answer: 'true' | 'false' | null } {
+  const m = stem.match(RE_END_JUDGE_PAREN);
+  if (!m || m.index === undefined) return { stem, answer: null };
+  const val = m[1];
+  const answer = JUDGE_TRUE.test(val) ? 'true' : JUDGE_FALSE.test(val) ? 'false' : null;
+  if (!answer) return { stem, answer: null };
+  return { stem: `${stem.slice(0, m.index)}（　）${m[2] ?? ''}`, answer };
+}
+
 function finalize(d: Draft): ParsedQuestion {
   const warnings: string[] = [];
   let stem = d.stem.join('\n').trim();
@@ -297,14 +354,31 @@ function finalize(d: Draft): ParsedQuestion {
   let type: QuestionType;
   let answer: string[] = [];
 
+  // 预先探测题干括号内嵌答案（供类型推断与遮盖泄题共用）
+  let inlineChoiceLetters: string[] = [];
+  let inlineJudge: 'true' | 'false' | null = null;
+  if (options.length >= 2) {
+    const res = extractInlineChoiceAnswer(stem, options.length, answerText);
+    stem = res.stem;
+    inlineChoiceLetters = res.letters;
+  } else if (d.children.length === 0) {
+    const res = extractInlineJudgeAnswer(stem);
+    if (res.answer) {
+      stem = res.stem;
+      inlineJudge = res.answer;
+    }
+  }
+
+  const effectiveChoiceLetters = parseChoiceLetters(answerText).length > 0 ? parseChoiceLetters(answerText) : inlineChoiceLetters;
+
   if (d.explicitType) {
     type = d.explicitType;
   } else if (d.children.length > 0) {
     type = 'material';
   } else if (options.length >= 2) {
-    if (d.sectionHintType === 'multiple' || parseChoiceLetters(answerText).length > 1) type = 'multiple';
+    if (d.sectionHintType === 'multiple' || effectiveChoiceLetters.length > 1) type = 'multiple';
     else type = 'single';
-  } else if (JUDGE_TRUE.test(answerText) || JUDGE_FALSE.test(answerText)) {
+  } else if (JUDGE_TRUE.test(answerText) || JUDGE_FALSE.test(answerText) || inlineJudge !== null) {
     type = 'judge';
   } else if (d.sectionHintType === 'judge') {
     type = 'judge';
@@ -319,7 +393,7 @@ function finalize(d: Draft): ParsedQuestion {
   switch (type) {
     case 'single':
     case 'multiple': {
-      const letters = parseChoiceLetters(answerText);
+      const letters = effectiveChoiceLetters;
       answer = letters.map((l) => String(l.charCodeAt(0) - 65)).filter((i) => Number(i) < options.length);
       if (options.length < 2) warnings.push('选择题选项少于 2 个');
       if (answer.length === 0) warnings.push('未识别到答案');
@@ -329,6 +403,7 @@ function finalize(d: Draft): ParsedQuestion {
     case 'judge':
       if (JUDGE_TRUE.test(answerText)) answer = ['true'];
       else if (JUDGE_FALSE.test(answerText)) answer = ['false'];
+      else if (inlineJudge) answer = [inlineJudge];
       else warnings.push('判断题答案无法识别（应为 对/错、√/×）');
       // 原稿常把答案直接写在题干末尾（“…直线上升的。错”），导入时剥离，避免混入题干
       stem = stripJudgeAnswerSuffix(stem);
