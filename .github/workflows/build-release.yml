@@ -1,4 +1,4 @@
-name: 打包全平台安装包 (Windows EXE / Android APK / PWA)
+name: 打包安装包 (Windows EXE / Android APK)
 
 on:
   workflow_dispatch:
@@ -121,33 +121,9 @@ jobs:
           name: quiz-studio-android-apk
           path: android-out/*
 
-  build-pwa:
-    name: PWA Web 发布包 (.zip)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: 测试并构建
-        run: |
-          npm ci
-          npm test
-          npm run build
-          mkdir -p pwa-out
-          (cd dist && zip -rq ../pwa-out/QuizStudio-pwa-web.zip .)
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: quiz-studio-pwa-web
-          path: pwa-out/*
-
   publish-release:
     name: 发布 GitHub Release
-    needs: [build-windows, build-android, build-pwa]
+    needs: [build-windows, build-android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -161,8 +137,9 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           REPO="${{ github.repository }}"
+          NOTES=$(printf '包含 Windows（.exe / .msi / 便携版）与 Android（.apk）。\n\n在线网页版（PWA）无需安装，直接访问：https://quiz-studio-abq.pages.dev')
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" all-artifacts/*/* -R "$REPO" --clobber
           else
-            gh release create "$TAG" all-artifacts/*/* -R "$REPO" --title "刷题工作台 $TAG" --notes "包含 Windows (.exe/.msi/便携版)、Android (.apk) 与 PWA 离线网页包。"
+            gh release create "$TAG" all-artifacts/*/* -R "$REPO" --title "刷题工作台 $TAG" --notes "$NOTES"
           fi
