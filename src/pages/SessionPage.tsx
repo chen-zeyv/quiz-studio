@@ -50,7 +50,6 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [paused, setPaused] = useState(false);
   const [compactMemorize, setCompactMemorize] = useState(false);
   const [combo, setCombo] = useState(0);
-  const [burst, setBurst] = useState<{ id: number; label: string; tone: 'gold' | 'ok' } | null>(null);
   const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
   const [autoNextPending, setAutoNextPending] = useState(false);
   const [graduatedQid, setGraduatedQid] = useState<string | null>(null);
@@ -249,15 +248,6 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     const isMilestone = g.correct && (nextCombo === 3 || nextCombo === 5 || (nextCombo >= 10 && nextCombo % 5 === 0));
     if (graduated || isMilestone) {
       triggerFeedback('milestone');
-      if (!prefs.reduceMotion) {
-        const id = Date.now();
-        setBurst({
-          id,
-          label: graduated ? '错题已攻克 ✓' : nextCombo >= 10 ? `${nextCombo} 连对 · 势如破竹` : `${nextCombo} 连对`,
-          tone: graduated ? 'ok' : 'gold',
-        });
-        window.setTimeout(() => setBurst((cur) => (cur?.id === id ? null : cur)), 1200);
-      }
     } else {
       triggerFeedback(g.correct ? 'ok' : 'bad');
     }
@@ -573,15 +563,11 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
           <div
             key={combo}
             className={cx(
-              'combo-ring flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums',
-              combo >= 10
-                ? 'bg-primary text-primary-fg'
-                : combo >= 5
-                  ? 'bg-warn text-white'
-                  : 'bg-warn-soft text-warn',
+              'combo-pop flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums',
+              combo >= 5 ? 'bg-ok-soft text-ok' : 'bg-primary-soft text-primary',
             )}
           >
-            <Flame size={13} /> ×{combo}
+            <Flame size={12} /> {combo} 连对
           </div>
         )}
         {isMemorize && (
@@ -620,58 +606,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       </header>
 
       <div className="relative h-1 bg-surface2">
-        <div
-          className={cx(
-            'h-full transition-all duration-500 ease-out',
-            !isExam && !isMemorize && combo >= 3 ? 'bg-gradient-to-r from-primary via-ok to-warn' : 'bg-primary',
-          )}
-          style={{ width: `${(doneCount / total) * 100}%` }}
-        />
-        {!isExam && !isMemorize && burst && (
-          <div key={burst.id} className="combo-banner pointer-events-none fixed left-1/2 top-16 z-40 flex items-center justify-center">
-            {([
-              ['-54px', '-24px', '-35deg'],
-              ['54px', '-26px', '40deg'],
-              ['-42px', '22px', '-70deg'],
-              ['44px', '20px', '65deg'],
-              ['-66px', '0px', '-20deg'],
-              ['66px', '-2px', '25deg'],
-              ['-24px', '-34px', '-50deg'],
-              ['26px', '-32px', '55deg'],
-              ['-18px', '28px', '-80deg'],
-              ['20px', '26px', '85deg'],
-              ['-76px', '-14px', '-40deg'],
-              ['76px', '12px', '45deg'],
-            ] as const).map(([sx, sy, sr], i) => (
-              <span
-                key={i}
-                style={{ '--sx': sx, '--sy': sy, '--sr': sr } as React.CSSProperties}
-                className={cx(
-                  'combo-spark absolute rounded-full',
-                  i % 3 === 0 ? 'h-2 w-2' : 'h-1.5 w-2.5',
-                  burst.tone === 'ok'
-                    ? i % 2 === 0
-                      ? 'bg-ok'
-                      : 'bg-primary'
-                    : i % 3 === 0
-                      ? 'bg-warn'
-                      : i % 3 === 1
-                        ? 'bg-primary'
-                        : 'bg-ok',
-                )}
-              />
-            ))}
-            <div
-              className={cx(
-                'glass-surface flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-bold shadow-lg',
-                burst.tone === 'ok' ? 'border-ok/40 text-ok' : 'border-warn/45 text-warn',
-              )}
-            >
-              {burst.tone === 'ok' ? <Sparkles size={15} /> : <Flame size={15} />}
-              <span>{burst.label}</span>
-            </div>
-          </div>
-        )}
+        <div className="h-full bg-primary transition-all duration-500 ease-out" style={{ width: `${(doneCount / total) * 100}%` }} />
       </div>
 
       <div className="relative flex min-h-0 flex-1">
