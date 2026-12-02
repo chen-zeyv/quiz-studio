@@ -28,16 +28,22 @@ export function applySwUpdate() {
   waitingWorker.postMessage({ type: 'SKIP_WAITING' });
 }
 
+/** 本地 localhost 预览不启用离线 SW，避免浏览器死锁在旧构建缓存 */
+function isLocalhost(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+}
+
 /**
  * 注册离线缓存 Service Worker：
- * - 原生壳（Android APK / Windows EXE）本身已内置全部本地资源，严禁注册 SW，
- *   且启动时主动注销旧版残留 SW 并清空旧缓存，避免覆盖安装后界面卡在旧版本。
- * - 纯浏览器 / PWA 环境正常注册离线缓存。
+ * - 原生壳（Android APK / Windows EXE）与本地 localhost 预览严禁注册 SW，
+ *   且启动时主动注销旧版残留 SW 并清空旧缓存，避免覆盖安装或本地预览卡在旧版本。
+ * - 线上纯浏览器 / PWA 环境正常注册离线缓存。
  */
 export function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
 
-  if (isNativeShell()) {
+  if (isNativeShell() || isLocalhost()) {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker
       .getRegistrations()
