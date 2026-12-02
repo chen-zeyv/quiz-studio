@@ -3,7 +3,7 @@ import { TrendingDown, TrendingUp } from 'lucide-react';
 import type { Attempt, Session } from '../db/types';
 import { computeProgressTrend } from '../core/stats';
 import { triggerFeedback } from '../core/feedback';
-import { Badge, Card, cx } from './ui';
+import { Badge, cx } from './ui';
 
 interface ChartPoint {
   key: string;
@@ -157,10 +157,10 @@ export function ProgressAnalyticsCard({ attempts, sessions, className }: { attem
   if (!hasAny) return null;
 
   return (
-    <Card className={cx('mb-6 p-4 sm:p-5', className)}>
+    <section className={cx('mb-6 border-b border-line/80 pb-5', className)}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-fg">进步曲线</h2>
+          <h2 className="text-xs font-semibold tracking-wide text-muted">进步曲线</h2>
           {trend.accDelta !== null && trend.accDelta !== 0 && (
             <Badge tone={trend.accDelta > 0 ? 'ok' : 'bad'}>
               {trend.accDelta > 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
@@ -168,11 +168,11 @@ export function ProgressAnalyticsCard({ attempts, sessions, className }: { attem
             </Badge>
           )}
         </div>
-        <div className="flex gap-1 rounded-theme bg-surface2 p-0.5 text-xs">
+        <div className="flex gap-0.5 rounded-lg bg-surface2 p-0.5 text-xs">
           {(
             [
-              ['14d', '近14天'],
-              ['30d', '近30天'],
+              ['14d', '14天'],
+              ['30d', '30天'],
               ...(trend.exams.length > 0 ? ([['exam', '模考']] as const) : []),
             ] as const
           ).map(([k, label]) => (
@@ -181,7 +181,7 @@ export function ProgressAnalyticsCard({ attempts, sessions, className }: { attem
               type="button"
               onClick={() => setView(k)}
               className={cx(
-                'rounded-md px-2.5 py-1 transition-colors',
+                'rounded-md px-2.5 py-0.5 transition-colors',
                 view === k ? 'bg-surface font-medium text-fg shadow-2xs' : 'text-muted hover:text-fg',
               )}
             >
@@ -195,30 +195,17 @@ export function ProgressAnalyticsCard({ attempts, sessions, className }: { attem
         <div className="py-8 text-center text-xs text-muted">该时间段暂无作答数据</div>
       ) : (
         <>
-          <div className="mb-3 grid grid-cols-3 gap-2 text-center tabular-nums">
-            <div className="rounded-xl bg-bg/75 py-2">
-              <div className="text-sm font-bold text-fg">{points[points.length - 1]?.value ?? 0}%</div>
-              <div className="text-[11px] text-muted">最近</div>
-            </div>
-            <div className="rounded-xl bg-bg/75 py-2">
-              <div className="text-sm font-bold text-ok">{Math.max(...points.map((p) => p.value))}%</div>
-              <div className="text-[11px] text-muted">区间最高</div>
-            </div>
-            <div className="rounded-xl bg-bg/75 py-2">
-              <div className="text-sm font-bold text-primary">
-                {view === 'exam' ? `${trend.exams.length} 场` : `${trend.daily.reduce((s, d) => s + d.count, 0)} 题`}
-              </div>
-              <div className="text-[11px] text-muted">{view === 'exam' ? '累计模考' : '区间刷题'}</div>
-            </div>
-          </div>
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-bg/80 px-3 py-1.5 text-xs text-muted tabular-nums">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
             <span className="truncate font-medium text-fg">{activePoint?.detail}</span>
-            {activePoint?.sub && <span className="shrink-0">{activePoint.sub}</span>}
+            <span className="shrink-0">
+              最高 <b className="text-fg">{Math.max(...points.map((p) => p.value))}%</b> ·{' '}
+              {view === 'exam' ? `${trend.exams.length} 场模考` : `共 ${trend.daily.reduce((s, d) => s + d.count, 0)} 题`}
+            </span>
           </div>
           <SvgTrendLine points={points} selectedIdx={selectedIdx} onSelect={setSelectedIdx} tone={view === 'exam' ? 'ok' : 'primary'} />
         </>
       )}
-    </Card>
+    </section>
   );
 }
 

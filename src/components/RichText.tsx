@@ -4,26 +4,46 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
-import { X } from 'lucide-react';
+import { Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { mediaUrl } from '../db/repo';
 import { cx } from './ui';
 
 function ImageLightbox({ src, alt, onClose }: { src: string; alt?: string; onClose: () => void }) {
+  const [scale, setScale] = useState(1);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose();
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setScale((s) => Math.min(3, +(s + 0.5).toFixed(2)));
+      } else if (e.key === '-') {
+        e.preventDefault();
+        setScale((s) => Math.max(1, +(s - 0.5).toFixed(2)));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setScale(1);
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
 
+  const toggleZoom = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setScale((s) => (s > 1 ? 1 : 2));
+  };
+
   return (
     <div
-      className="no-print animate-modal-in pt-safe pb-safe fixed inset-0 z-[80] flex items-center justify-center bg-black/88 p-4 backdrop-blur-xs"
+      className="no-print animate-modal-in pt-safe pb-safe fixed inset-0 z-[80] flex items-center justify-center overflow-auto bg-black/88 p-4 backdrop-blur-xs"
       onClick={onClose}
+      onWheel={(e) => {
+        if (Math.abs(e.deltaY) < 4) return;
+        setScale((s) => Math.max(1, Math.min(3, +(s + (e.deltaY < 0 ? 0.25 : -0.25)).toFixed(2))));
+      }}
       role="dialog"
       aria-modal="true"
     >
@@ -31,16 +51,56 @@ function ImageLightbox({ src, alt, onClose }: { src: string; alt?: string; onClo
         type="button"
         aria-label="关闭预览"
         onClick={onClose}
-        className="pt-safe fixed right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+        className="pt-safe fixed right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
       >
         <X size={20} />
       </button>
+
       <img
         src={src}
         alt={alt ?? ''}
-        onClick={(e) => e.stopPropagation()}
-        className="max-h-[86dvh] max-w-[94vw] rounded-xl border border-white/15 object-contain shadow-2xl"
+        onClick={toggleZoom}
+        style={{ transform: `scale(${scale})`, transformOrigin: 'center center' }}
+        className={cx(
+          'max-h-[82dvh] max-w-[94vw] rounded-xl border border-white/15 object-contain shadow-2xl transition-transform duration-150',
+          scale > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in',
+        )}
       />
+
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="pb-safe fixed bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/60 px-2.5 py-1.5 text-xs text-white backdrop-blur-md"
+      >
+        <button
+          type="button"
+          aria-label="缩小"
+          disabled={scale <= 1}
+          onClick={() => setScale((s) => Math.max(1, +(s - 0.5).toFixed(2)))}
+          className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-35"
+        >
+          <Minus size={14} />
+        </button>
+        <span className="min-w-11 text-center font-medium tabular-nums">{Math.round(scale * 100)}%</span>
+        <button
+          type="button"
+          aria-label="放大"
+          disabled={scale >= 3}
+          onClick={() => setScale((s) => Math.min(3, +(s + 0.5).toFixed(2)))}
+          className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-35"
+        >
+          <Plus size={14} />
+        </button>
+        {scale > 1 && (
+          <button
+            type="button"
+            aria-label="还原"
+            onClick={() => setScale(1)}
+            className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-full hover:bg-white/15"
+          >
+            <RotateCcw size={13} />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

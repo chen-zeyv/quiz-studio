@@ -80,6 +80,7 @@ export function BankPage({ bankId }: { bankId: string }) {
   const [statusFilter, setStatusFilter] = useState<'' | 'unanswered' | 'wrong' | 'starred' | 'due'>('');
   const [tagFilter, setTagFilter] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [mobileSelect, setMobileSelect] = useState(false);
   const [shown, setShown] = useState(PAGE);
   const [editor, setEditor] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
   const [setup, setSetup] = useState<{ open: boolean; kind: SessionKind }>({ open: false, kind: 'practice' });
@@ -190,17 +191,28 @@ export function BankPage({ bankId }: { bankId: string }) {
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-line/80 bg-surface px-4 pb-0 pt-3.5 sm:px-8 sm:pt-5">
-        <div className="mb-3 flex items-center gap-2 sm:mb-4 sm:gap-3">
+        <div className="mb-3 flex flex-wrap items-center gap-2 sm:mb-3.5 sm:gap-3">
           <IconButton title="返回" onClick={() => navigate({ name: 'home' })}>
             <ChevronLeft size={20} />
           </IconButton>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-base font-bold sm:text-xl">{bank.name}</h1>
-            <p className="text-[11px] text-muted sm:mt-0.5 sm:text-sm">
+            <p className="text-[11px] text-muted tabular-nums sm:mt-0.5 sm:text-xs">
               {units} 题 · {chapters.length} 章节{data.papers.length > 0 ? ` · ${data.papers.length} 套卷` : ''}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+          <div className="hidden items-center gap-1.5 sm:flex">
+            <Button size="sm" variant="primary" icon={<Play size={14} />} onClick={() => setSetup({ open: true, kind: 'practice' })} disabled={!units}>
+              练习
+            </Button>
+            <Button size="sm" variant="soft" icon={<BookOpenText size={14} />} onClick={() => setSetup({ open: true, kind: 'memorize' })} disabled={!units}>
+              背题
+            </Button>
+            <Button size="sm" icon={<GraduationCap size={14} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
+              模考
+            </Button>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5 sm:ml-1 sm:border-l sm:border-line/70 sm:pl-2">
             <IconButton
               title="打印 / 导出 PDF"
               className="hidden sm:inline-flex"
@@ -241,14 +253,14 @@ export function BankPage({ bankId }: { bankId: string }) {
           </div>
         </div>
 
-        <div className="mb-3 grid grid-cols-3 gap-2 sm:mb-4 sm:flex sm:w-auto">
-          <Button size="sm" variant="primary" className="h-9.5 sm:h-8.5" icon={<Play size={15} />} onClick={() => setSetup({ open: true, kind: 'practice' })} disabled={!units}>
+        <div className="mb-3 grid grid-cols-3 gap-2 sm:hidden">
+          <Button size="sm" variant="primary" className="h-9.5" icon={<Play size={14} />} onClick={() => setSetup({ open: true, kind: 'practice' })} disabled={!units}>
             练习
           </Button>
-          <Button size="sm" variant="soft" className="h-9.5 sm:h-8.5" icon={<BookOpenText size={15} />} onClick={() => setSetup({ open: true, kind: 'memorize' })} disabled={!units}>
+          <Button size="sm" variant="soft" className="h-9.5" icon={<BookOpenText size={14} />} onClick={() => setSetup({ open: true, kind: 'memorize' })} disabled={!units}>
             背题
           </Button>
-          <Button size="sm" className="h-9.5 sm:h-8.5" icon={<GraduationCap size={15} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
+          <Button size="sm" className="h-9.5" icon={<GraduationCap size={14} />} onClick={() => setSetup({ open: true, kind: 'exam' })} disabled={!units}>
             模考
           </Button>
         </div>
@@ -364,14 +376,31 @@ export function BankPage({ bankId }: { bankId: string }) {
                   </button>
                 </Badge>
               )}
-              <span className="text-sm text-muted">{filtered.length} 条</span>
-              <div className="ml-auto">
+              <span className="text-xs text-muted tabular-nums sm:text-sm">{filtered.length} 条</span>
+              <div className="ml-auto flex items-center gap-1.5">
+                {filtered.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant={mobileSelect ? 'soft' : 'ghost'}
+                    className="sm:hidden"
+                    onClick={() => {
+                      setMobileSelect((v) => {
+                        if (v) setSelected(new Set());
+                        return !v;
+                      });
+                    }}
+                  >
+                    {mobileSelect ? '完成' : '多选'}
+                  </Button>
+                )}
                 <Button
+                  size="sm"
                   variant="primary"
-                  icon={<Plus size={16} />}
+                  icon={<Plus size={15} />}
                   onClick={() => setEditor({ open: true, id: null })}
                 >
-                  新建题目
+                  <span className="sm:hidden">新建</span>
+                  <span className="hidden sm:inline">新建题目</span>
                 </Button>
               </div>
             </div>
@@ -452,9 +481,9 @@ export function BankPage({ bankId }: { bankId: string }) {
                 />
               ) : (
                 <table className="w-full text-sm">
-                  <thead className="sticky top-0 z-10 bg-bg text-left text-xs text-muted">
+                  <thead className={cx('sticky top-0 z-10 bg-bg text-left text-xs text-muted', !mobileSelect && 'hidden sm:table-header-group')}>
                     <tr className="border-b border-line">
-                      <th className="w-9 py-2 pl-5 sm:w-10 sm:pl-6">
+                      <th className={cx('w-9 py-2 pl-4 sm:w-10 sm:pl-6', !mobileSelect && 'hidden sm:table-cell')}>
                         <input
                           type="checkbox"
                           checked={allSelected}
@@ -474,11 +503,14 @@ export function BankPage({ bankId }: { bankId: string }) {
                       const acc = s && s.total ? Math.round((s.correct / s.total) * 100) : null;
                       const chName = chapterPathName(chapters, q.chapterId);
                       return (
-                        <tr key={q.id} className={cx('group border-b border-line hover:bg-surface', selected.has(q.id) && 'bg-primary-soft/50')}>
-                          <td className="py-2.5 pl-5 align-top sm:pl-6">
+                        <tr key={q.id} className={cx('group border-b border-line/70 hover:bg-surface', selected.has(q.id) && 'bg-primary-soft/50')}>
+                          <td className={cx('py-3 pl-4 align-top sm:py-2.5 sm:pl-6', !mobileSelect && 'hidden sm:table-cell')}>
                             <input type="checkbox" checked={selected.has(q.id)} onChange={() => toggleSel(q.id)} className="mt-1 accent-[var(--primary)]" />
                           </td>
-                          <td className="cursor-pointer py-2.5 pr-2 sm:pr-4" onClick={() => setEditor({ open: true, id: q.id })}>
+                          <td
+                            className={cx('cursor-pointer py-3 pr-2 sm:py-2.5 sm:pl-0 sm:pr-4', !mobileSelect && 'pl-4')}
+                            onClick={() => (mobileSelect ? toggleSel(q.id) : setEditor({ open: true, id: q.id }))}
+                          >
                             <div className={cx('flex items-start gap-2', q.parentId && 'pl-4 sm:pl-6')}>
                               <Badge tone={q.type === 'material' ? 'warn' : 'default'} className="mt-0.5 shrink-0">
                                 {q.parentId ? '└ ' : ''}
@@ -783,10 +815,9 @@ function FilesTab({
   const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`);
 
   return (
-    <div className="flex-1 overflow-y-auto px-5 py-5 sm:p-6">
-      {/* 快捷多文件拖入区 */}
+    <div className="mx-auto w-full max-w-5xl flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
       <div
-        className="mb-6 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-theme border-2 border-dashed border-line bg-surface px-6 py-6 text-center transition hover:border-primary hover:bg-primary-soft/40"
+        className="mb-5 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed border-line bg-surface/60 px-4 py-3 transition-colors hover:border-primary/50 hover:bg-surface"
         onClick={() => !busyLabel && inputRef.current?.click()}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -794,17 +825,11 @@ function FilesTab({
           if (!busyLabel && e.dataTransfer.files.length) quickAddFiles(e.dataTransfer.files);
         }}
       >
-        {busyLabel ? (
-          <>
-            <Loader2 size={26} className="animate-spin text-primary" />
-            <div className="text-sm font-medium">{busyLabel}</div>
-          </>
-        ) : (
-          <>
-            <FileUp size={24} className="text-muted" />
-            <div className="text-sm font-medium">添加文件</div>
-          </>
-        )}
+        <div className="flex items-center gap-2.5 text-sm">
+          {busyLabel ? <Loader2 size={17} className="animate-spin text-primary" /> : <FileUp size={17} className="text-primary" />}
+          <span className="font-medium text-fg">{busyLabel ?? '添加或拖入文件'}</span>
+        </div>
+        {!busyLabel && <span className="text-xs text-muted">选择文件</span>}
         <input
           ref={inputRef}
           type="file"
@@ -819,41 +844,34 @@ function FilesTab({
       </div>
 
       {files.length === 0 ? (
-        <EmptyState icon={<FolderOpen size={34} />} title="暂无来源文件" />
+        <EmptyState icon={<FolderOpen size={32} />} title="暂无来源文件" />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="divide-y divide-line/60 border-y border-line/70">
           {files.map((sf) => {
             const liveCount = questions.filter((q) => q.sourceFileId === sf.id && q.type !== 'material').length;
-            const tone =
-              sf.format === 'docx' ? 'primary' : sf.format === 'pdf' ? 'bad' : ['xlsx', 'xls', 'csv', 'ods'].includes(sf.format) ? 'ok' : 'default';
             return (
-              <Card key={sf.id} className="flex flex-col p-4">
-                <div className="mb-2 flex items-start gap-2">
-                  <Badge tone={tone} className="mt-0.5 shrink-0 uppercase">
-                    {sf.format}
-                  </Badge>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold" title={sf.name}>
-                      {sf.name}
-                    </div>
-                    <div className="mt-0.5 text-xs text-muted">
-                      {liveCount} 题 · {fmtSize(sf.size)} · {new Date(sf.importedAt).toLocaleString()}
-                    </div>
+              <div key={sf.id} className="flex flex-wrap items-center gap-3 py-3.5 transition-colors hover:bg-surface/60">
+                <Badge className="shrink-0 uppercase">{sf.format}</Badge>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold text-fg" title={sf.name}>
+                    {sf.name}
+                  </div>
+                  <div className="mt-0.5 text-xs text-muted tabular-nums">
+                    {liveCount} 题 · {fmtSize(sf.size)} · {new Date(sf.importedAt).toLocaleDateString()}
                   </div>
                 </div>
-                <div className="mt-auto flex flex-wrap gap-1.5 pt-3">
-                  <Button size="sm" variant="primary" onClick={() => onPractice(sf, 'practice')} disabled={!liveCount}>
-                    刷此文件
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button size="sm" variant="soft" onClick={() => onPractice(sf, 'practice')} disabled={!liveCount}>
+                    练习
                   </Button>
-                  <Button size="sm" onClick={() => onPractice(sf, 'memorize')} disabled={!liveCount}>
+                  <Button size="sm" variant="ghost" onClick={() => onPractice(sf, 'memorize')} disabled={!liveCount}>
                     背题
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => onFilterQuestions(sf)}>
+                  <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => onFilterQuestions(sf)}>
                     看题目
                   </Button>
                   <IconButton
                     title="移除该文件及其题目"
-                    className="ml-auto"
                     onClick={async () => {
                       const ok = await confirmDialog(
                         `移除文件「${sf.name}」？`,
@@ -869,7 +887,7 @@ function FilesTab({
                     <Trash2 size={15} />
                   </IconButton>
                 </div>
-              </Card>
+              </div>
             );
           })}
         </div>
@@ -943,34 +961,33 @@ function KnowledgeTab({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-      <div className="mb-4 space-y-3 rounded-2xl border border-line/70 bg-surface p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
-          <div className="rounded-xl bg-bg/80 py-2">
-            <div className="text-lg font-bold text-fg">{points.length}</div>
-            <div className="text-[11px] text-muted">总考点</div>
+    <div className="mx-auto w-full max-w-5xl flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4 border-b border-line/70 pb-5">
+        <div className="flex items-baseline gap-7 tabular-nums">
+          <div>
+            <div className="text-xs text-muted">总考点</div>
+            <div className="mt-0.5 text-2xl font-bold text-fg">{points.length}</div>
           </div>
-          <div className="rounded-xl bg-bg/80 py-2">
-            <div className="text-lg font-bold text-primary">{structuredCount}</div>
-            <div className="text-[11px] text-muted">含口诀</div>
+          <div>
+            <div className="text-xs text-muted">含口诀</div>
+            <div className="mt-0.5 text-2xl font-bold text-primary">{structuredCount}</div>
           </div>
-          <div className="rounded-xl bg-bg/80 py-2">
-            <div className="text-lg font-bold text-bad">{weakCount}</div>
-            <div className="text-[11px] text-muted">薄弱项</div>
+          <div>
+            <div className="text-xs text-muted">薄弱项</div>
+            <div className="mt-0.5 text-2xl font-bold text-bad">{weakCount}</div>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex">
+        <div className="flex gap-2">
           <Button
             size="sm"
             variant="primary"
-            className="h-9.5 sm:h-8.5"
             icon={<Sparkles size={14} />}
             disabled={!allAnswerableIds.length}
             onClick={() => onStart(allAnswerableIds, `${bankName} · 口诀速背`, 'memorize')}
           >
             口诀速背
           </Button>
-          <Button size="sm" className="h-9.5 sm:h-8.5" icon={<Download size={14} />} disabled={!allAnswerableIds.length || exporting} onClick={doExportCram}>
+          <Button size="sm" icon={<Download size={14} />} disabled={!allAnswerableIds.length || exporting} onClick={doExportCram}>
             导出速背清单
           </Button>
         </div>
@@ -1067,23 +1084,23 @@ function PapersTab({
         const last = rounds.sort((a, b) => b.round - a.round)[0];
         return (
           <Card key={p.id} className="flex flex-col p-5">
-            <div className="mb-1 font-semibold">{p.name}</div>
-            <div className="mb-4 text-xs text-muted">
+            <div className="mb-1 font-semibold text-fg">{p.name}</div>
+            <div className="mb-4 text-xs text-muted tabular-nums">
               {p.items.length} 题 · 满分 {full} · {p.durationMin ? `${p.durationMin} 分钟` : '不计时'}
-              {p.grading && ' · 独立判分规则'}
+              {p.grading && ' · 独立规则'}
             </div>
-            <div className="mb-4 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-theme bg-surface2 py-2">
-                <div className="text-lg font-bold">{rounds.length}</div>
-                <div className="text-[11px] text-muted">已考轮次</div>
+            <div className="mb-4 flex items-baseline gap-6 border-y border-line/60 py-3 tabular-nums">
+              <div>
+                <div className="text-[11px] text-muted">轮次</div>
+                <div className="text-lg font-bold text-fg">{rounds.length}</div>
               </div>
-              <div className="rounded-theme bg-surface2 py-2">
-                <div className="text-lg font-bold">{last?.result ? +last.result.score.toFixed(1) : '—'}</div>
-                <div className="text-[11px] text-muted">最近得分</div>
+              <div>
+                <div className="text-[11px] text-muted">最近</div>
+                <div className="text-lg font-bold text-fg">{last?.result ? +last.result.score.toFixed(1) : '—'}</div>
               </div>
-              <div className="rounded-theme bg-surface2 py-2">
-                <div className="text-lg font-bold">{rounds.length ? +best.toFixed(1) : '—'}</div>
-                <div className="text-[11px] text-muted">最高分</div>
+              <div>
+                <div className="text-[11px] text-muted">最高</div>
+                <div className="text-lg font-bold text-primary">{rounds.length ? +best.toFixed(1) : '—'}</div>
               </div>
             </div>
             <div className="mt-auto flex gap-1.5">

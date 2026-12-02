@@ -9,6 +9,7 @@ import { appendAnalysisTemplate, hasAnalysisTemplate } from '../core/analysis';
 import { letterOf, shouldLockOrder } from '../core/shuffle';
 import { countBlanks } from '../core/textParser';
 import { triggerFeedback } from '../core/feedback';
+import { getPlatform } from '../core/platform';
 import { MarkdownField } from './MarkdownField';
 import { flattenChapters } from './chapterUtils';
 import { Button, Field, IconButton, Input, Modal, Select, Textarea, Toggle, cx, toast } from './ui';
@@ -62,6 +63,19 @@ export function QuestionEditor({
       if (existing) setShuffleTouched(true);
     })();
   }, [open, questionId, bankId, defaultChapterId]);
+
+  // 桌面端快捷键：Ctrl+S / ⌘S 保存题目
+  useEffect(() => {
+    if (!open || !q) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        save(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   if (!open || !q) return null;
 
@@ -153,7 +167,7 @@ export function QuestionEditor({
         <>
           <Button onClick={onClose}>取消</Button>
           {!questionId && <Button onClick={() => save(true)}>保存并继续</Button>}
-          <Button variant="primary" onClick={() => save(false)}>
+          <Button variant="primary" title={`保存 (${getPlatform().modKey === '⌘' ? '⌘S' : 'Ctrl+S'})`} onClick={() => save(false)}>
             保存
           </Button>
         </>

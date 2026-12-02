@@ -29,6 +29,7 @@ import { getGrading, rebuildStats, recordAttempt, saveNote, saveSession, toggleS
 import { grade, isAnswered, type GradeResult } from '../core/grading';
 import { computeResult, formatDuration } from '../core/result';
 import { triggerFeedback } from '../core/feedback';
+import { getPlatform } from '../core/platform';
 import { uid } from '../core/id';
 import { useUI } from '../store/ui';
 import { QuestionView, answerLabel } from '../components/QuestionView';
@@ -133,6 +134,34 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const reveal = isMemorize || (!isExam && submitted);
   const response = s?.answers[qid] ?? [];
 
+  // ── 移动端刷题/背题/模考期间保持屏幕常亮（暂停或切到后台自动释放） ──
+  useEffect(() => {
+    if (!s || paused || !getPlatform().isTouch) return;
+    const wl = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    if (!wl) return;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let alive = true;
+    const acquire = () => {
+      if (!alive || document.visibilityState !== 'visible') return;
+      wl.request('screen')
+        .then((lock) => {
+          if (!alive) lock.release().catch(() => {});
+          else sentinel = lock;
+        })
+        .catch(() => {});
+    };
+    acquire();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') acquire();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVis);
+      sentinel?.release().catch(() => {});
+    };
+  }, [s?.id, paused]);
+
   // ── 模考计时（页面不可见或手动暂停时暂停） ──
   useEffect(() => {
     if (!s || s.kind !== 'exam' || paused) return;
@@ -186,7 +215,12 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     [update, accrueTime, clearAutoNext],
   );
 
-  const setAnswer = (r: string[]) => update((cur) => ({ ...cur, answers: { ...cur.answers, [qid]: r } }));
+  const setAnswer = (r: string[]) => {
+    update((cur) => ({ ...cur, answers: { ...cur.answers, [qid]: r } }));
+    if (!isExam && !isMemorize && !submitted && prefs.instantSubmit && q && (q.type === 'single' || q.type === 'judge') && r.length > 0) {
+      void submit(r);
+    }
+  };
 
   const record = async (question: Question, resp: string[], g: GradeResult, selfGrade: SelfGrade | null, spent: number, unsure: boolean) => {
     const a: Attempt = {
@@ -218,24 +252,25 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   };
 
   // ── 练习：提交判分 ──
-  const submit = async () => {
+  const submit = async (overrideResp?: string[]) => {
     if (!s || !q || isExam || isMemorize || submitted) return;
-    if (q.type !== 'subjective' && !isAnswered(q, response)) {
+    const ans = overrideResp ?? response;
+    if (q.type !== 'subjective' && !isAnswered(q, ans)) {
       triggerFeedback('bad');
       return toast('请先选择或输入答案');
     }
     const spent = (s.timeSpent[qid] ?? 0) + (Date.now() - enterAt.current);
     enterAt.current = Date.now();
-    update((cur) => ({ ...cur, submitted: { ...cur.submitted, [qid]: true }, timeSpent: { ...cur.timeSpent, [qid]: spent } }));
+    update((cur) => ({ ...cur, answers: overrideResp ? { ...cur.answers, [qid]: ans } : cur.answers, submitted: { ...cur.submitted, [qid]: true }, timeSpent: { ...cur.timeSpent, [qid]: spent } }));
     if (q.type === 'subjective') {
       triggerFeedback('tap');
       return; // 等待自评
     }
     const wasInWrong = !!stat?.inWrongBook;
-    const g = grade(q, response, rules);
+    const g = grade(q, ans, rules);
     const nextCombo = g.correct ? combo + 1 : 0;
     setCombo(nextCombo);
-    await record(q, response, g, null, spent, !!s.unsure[qid]);
+    await record(q, ans, g, null, spent, !!s.unsure[qid]);
     let graduated = false;
     if (wasInWrong && g.correct && !s.unsure[qid]) {
       const updated = await db.stats.get(qid);
@@ -444,6 +479,11 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       case 'E':
         setEditing(true);
         break;
+      case 'n':
+      case 'N':
+        if (reveal && !isMemorize) window.dispatchEvent(new CustomEvent('focus-question-note'));
+        else return;
+        break;
       case 'r':
       case 'R':
         if (submitted && !isExam) redo();
@@ -539,9 +579,17 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         </IconButton>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <div className="truncate text-sm font-semibold text-fg">{s.title}</div>
-          <span className="shrink-0 rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums">
+          <button
+            type="button"
+            title="打开答题卡 (G)"
+            onClick={() => {
+              triggerFeedback('tap');
+              setCardOpen((v) => !v);
+            }}
+            className="shrink-0 rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums transition-colors hover:text-fg"
+          >
             {idx + 1}/{total}
-          </span>
+          </button>
         </div>
         {isExam && (
           <div className="flex items-center gap-1">
@@ -622,7 +670,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
             const dx = e.changedTouches[0].clientX - touchStart.current.x;
             const dy = e.changedTouches[0].clientY - touchStart.current.y;
             touchStart.current = null;
-            if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+            if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
               triggerFeedback('tap');
               if (dx < 0) {
                 if (idx < total - 1) goTo(idx + 1);
@@ -781,9 +829,9 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                     <RotateCcw size={16} />
                   </IconButton>
                 )}
-                <div className="ml-auto flex gap-2">
+                <div className="ml-auto flex flex-1 justify-end gap-2 sm:flex-none">
                   {!isExam && !isMemorize && !submitted && (
-                    <Button variant="primary" onClick={submit} className="h-10 px-4 sm:h-9">
+                    <Button variant="primary" onClick={() => submit()} className="h-10 min-w-[96px] flex-1 max-w-[160px] px-4 sm:h-9 sm:min-w-0 sm:flex-none">
                       {q.type === 'subjective' ? '看答案' : '提交'}
                       <span className="hidden sm:inline-flex">
                         <Kbd>Enter</Kbd>
@@ -791,11 +839,15 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                     </Button>
                   )}
                   {idx < total - 1 ? (
-                    <Button variant={reveal || isExam ? 'primary' : 'secondary'} onClick={() => goTo(idx + 1)} className="h-10 px-3 sm:h-9 sm:px-4">
+                    <Button
+                      variant={reveal || isExam ? 'primary' : 'secondary'}
+                      onClick={() => goTo(idx + 1)}
+                      className={cx('h-10 px-3 sm:h-9 sm:px-4', (reveal || isExam) && 'min-w-[104px] flex-1 max-w-[160px] sm:min-w-0 sm:flex-none')}
+                    >
                       <span className={cx(!reveal && !isExam && 'hidden sm:inline')}>下一题</span> <ChevronRight size={16} />
                     </Button>
                   ) : (
-                    <Button variant="primary" onClick={() => finish(false)} className="h-10 px-4 sm:h-9">
+                    <Button variant="primary" onClick={() => finish(false)} className="h-10 min-w-[96px] flex-1 max-w-[160px] px-4 sm:h-9 sm:min-w-0 sm:flex-none">
                       {isExam ? '交卷' : isMemorize ? '完成' : '查看结果'}
                     </Button>
                   )}
@@ -950,6 +1002,12 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
   }, [note]);
 
   useEffect(() => {
+    const onFocusNote = () => setOpen(true);
+    window.addEventListener('focus-question-note', onFocusNote);
+    return () => window.removeEventListener('focus-question-note', onFocusNote);
+  }, []);
+
+  useEffect(() => {
     if (text === savedRef.current) return;
     setSaveState('saving');
     const t = window.setTimeout(async () => {
@@ -991,6 +1049,7 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
       </div>
       <Textarea
         rows={3}
+        autoFocus
         value={text}
         placeholder="记录笔记或口诀（自动保存）"
         onChange={(e) => setText(e.target.value)}
@@ -1047,10 +1106,11 @@ function HistoryPanel({ attempts }: { attempts: Attempt[] }) {
 }
 
 export function ShortcutHelp({ onClose }: { onClose?: () => void }) {
+  const mod = getPlatform().modKey;
   const rows: [string, string][] = [
     ['1-9 / A-D', '选择选项（多于 4 项建议用数字 1-9；判断题 1=对 2=错）'],
     ['Enter', '提交 / 下一题（填空框内也可用）'],
-    ['Ctrl + Enter', '在简答输入框中提交'],
+    [`${mod} + Enter`, '在简答输入框中提交'],
     ['← / →', '上一题 / 下一题'],
     ['空格', '背题或提交后直接下一题'],
     ['S', '收藏 / 取消收藏'],
@@ -1062,7 +1122,7 @@ export function ShortcutHelp({ onClose }: { onClose?: () => void }) {
     ['+ / -', '放大 / 缩小刷题字号'],
     ['P', '模拟考试暂停 / 继续计时'],
     ['右键选项', '排除法：划掉 / 恢复'],
-    ['⌘K / /', '全局跨库搜索'],
+    [`${mod === '⌘' ? '⌘K' : 'Ctrl + K'} / /`, '全局跨库搜索'],
     ['Alt + 1~5', '快速切换主导航页面'],
     ['Esc', '关闭弹窗'],
   ];

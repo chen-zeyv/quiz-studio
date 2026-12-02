@@ -42,8 +42,8 @@ export function ChapterTree({
       <div key={id || 'all'}>
         <div
           className={cx(
-            'group relative flex cursor-pointer items-center gap-1 rounded-theme py-1.5 pr-1 text-sm transition',
-            selected === id ? 'bg-primary-soft font-medium text-primary' : 'hover:bg-surface2',
+            'group relative flex cursor-pointer items-center gap-1 rounded-lg py-1.5 pr-1 text-sm transition-colors',
+            selected === id ? 'bg-surface2/90 font-semibold text-fg' : 'text-muted hover:bg-surface2/50 hover:text-fg',
           )}
           style={{ paddingLeft: 6 + depth * 14 }}
           onClick={() => onSelect(id)}
@@ -68,7 +68,7 @@ export function ChapterTree({
             <span className="w-5" />
           )}
           <span className="min-w-0 flex-1 truncate">{label}</span>
-          <span className="text-xs text-muted sm:group-hover:hidden">{count}</span>
+          <span className={cx('px-1 text-xs text-muted tabular-nums', node && 'sm:group-hover:hidden')}>{count}</span>
           {node && (
             <IconButton
               title="章节操作"

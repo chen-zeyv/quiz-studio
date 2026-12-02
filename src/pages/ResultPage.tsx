@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronLeft, Printer, RotateCcw, Trophy } from 'lucide-react';
+import { ChevronLeft, Printer, RotateCcw } from 'lucide-react';
 import { db } from '../db/schema';
 import { DEFAULT_GRADING, QUESTION_TYPE_LABEL, type Attempt, type GradingRules, type Question, type QuestionType, type SelfGrade } from '../db/types';
 import { getGrading, rebuildStats, saveSession } from '../db/repo';
@@ -12,7 +12,7 @@ import { useUI } from '../store/ui';
 import { QuestionView } from '../components/QuestionView';
 import { PrintModal } from '../components/PrintModal';
 import { PaperRoundsChart } from '../components/ProgressChart';
-import { Badge, Button, Card, EmptyState, IconButton, cx, toast } from '../components/ui';
+import { Badge, Button, EmptyState, IconButton, cx, toast } from '../components/ui';
 
 type Filter = 'all' | 'wrong' | 'pending' | 'unsure';
 
@@ -182,54 +182,60 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
         )}
       </div>
 
-      <Card className="mb-5 grid gap-4 p-5 sm:grid-cols-5 sm:p-6">
-        <div className="flex items-center gap-4 sm:col-span-2">
-          <div className="relative flex h-14 w-14 shrink-0 items-center justify-center sm:h-16 sm:w-16">
-            <svg className="h-full w-full -rotate-90" viewBox="0 0 64 64">
-              <circle cx="32" cy="32" r="27" fill="none" stroke="var(--surface-2)" strokeWidth="5" />
-              <circle
-                cx="32"
-                cy="32"
-                r="27"
-                fill="none"
-                stroke={pct >= 60 ? 'var(--ok)' : 'var(--bad)'}
-                strokeWidth="5"
-                strokeLinecap="round"
-                strokeDasharray={`${(Math.min(100, Math.max(0, isExam ? pct : s.questionIds.length ? (displayScore / s.questionIds.length) * 100 : 0)) / 100) * 169.65} 169.65`}
-              />
-            </svg>
-            <div className={cx('absolute flex h-10 w-10 items-center justify-center rounded-full sm:h-12 sm:w-12', pct >= 60 ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad')}>
-              <Trophy size={20} />
-            </div>
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="text-2xl font-bold tabular-nums sm:text-3xl">
+      {/* 无边框成绩总览带 + 正误分段条 */}
+      <section className="mb-6 border-b border-line/80 pb-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              <div className="text-4xl font-bold tracking-tight text-fg tabular-nums">
                 {isExam ? +displayScore.toFixed(1) : Math.round(displayScore)}
-                <span className="text-sm font-normal text-muted sm:text-base"> / {isExam ? result.fullScore : s.questionIds.length}</span>
+                <span className="ml-1 text-base font-normal text-muted">/ {isExam ? result.fullScore : s.questionIds.length}</span>
               </div>
               <Badge tone={tier.tone}>{tier.label}</Badge>
               {roundDelta !== null && roundDelta !== 0 && (
                 <Badge tone={roundDelta > 0 ? 'ok' : 'bad'}>较上轮 {roundDelta > 0 ? `+${roundDelta}` : roundDelta}</Badge>
               )}
             </div>
-            <div className="mt-0.5 text-xs text-muted sm:text-sm">{isExam ? `得分率 ${pct}%` : `正确率 ${accuracyPct}%`} · 用时 {formatDuration(totalTime)}</div>
+            <div className="mt-1.5 text-xs text-muted tabular-nums sm:text-sm">
+              {isExam ? `得分率 ${pct}%` : `正确率 ${accuracyPct}%`} · 用时 {formatDuration(totalTime)}
+            </div>
+          </div>
+
+          <div className="flex items-baseline gap-6 tabular-nums">
+            <div>
+              <div className="text-xs text-muted">答对</div>
+              <div className="mt-0.5 text-2xl font-bold text-ok">{result.correctCount}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted">答错</div>
+              <div className="mt-0.5 text-2xl font-bold text-bad">{result.wrongCount}</div>
+            </div>
+            <div>
+              <div className="text-xs text-muted">{isExam ? '待评' : '未完成'}</div>
+              <div className="mt-0.5 text-2xl font-bold text-muted">{result.pendingCount}</div>
+            </div>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2.5 sm:col-span-3">
-          <Stat label="答对" value={result.correctCount} tone="ok" />
-          <Stat label="答错" value={result.wrongCount} tone="bad" />
-          <Stat label={isExam ? '待评' : '未完成'} value={result.pendingCount} />
-        </div>
-      </Card>
+
+        {s.questionIds.length > 0 && (
+          <div className="mt-4 flex h-1.5 w-full overflow-hidden rounded-full bg-surface2">
+            {result.correctCount > 0 && (
+              <div className="h-full bg-ok transition-all duration-500" style={{ width: `${(result.correctCount / s.questionIds.length) * 100}%` }} />
+            )}
+            {result.wrongCount > 0 && (
+              <div className="h-full bg-bad transition-all duration-500" style={{ width: `${(result.wrongCount / s.questionIds.length) * 100}%` }} />
+            )}
+          </div>
+        )}
+      </section>
 
       {typeBreakdown.length > 1 && (
-        <Card className="mb-5 p-4 sm:p-5">
+        <section className="mb-6">
           <div className="mb-2.5 flex items-center justify-between text-xs text-muted">
-            <span className="font-semibold text-fg">各题型表现</span>
+            <span className="font-semibold">各题型表现</span>
             {typeFilter && (
               <button type="button" onClick={() => setTypeFilter('')} className="text-primary hover:underline">
-                清除题型筛选
+                清除筛选
               </button>
             )}
           </div>
@@ -246,15 +252,15 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
                     setTypeFilter(active ? '' : item.type);
                   }}
                   className={cx(
-                    'rounded-xl border px-3 py-2.5 text-left transition-colors',
-                    active ? 'border-primary bg-primary-soft/70' : 'border-line/70 bg-bg/60 hover:bg-surface2/60',
+                    'rounded-xl border px-3.5 py-2.5 text-left transition-colors',
+                    active ? 'border-primary bg-primary-soft/60' : 'border-line/70 bg-surface hover:border-line',
                   )}
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-fg">{QUESTION_TYPE_LABEL[item.type]}</span>
                     <span className={cx('font-semibold tabular-nums', rate >= 80 ? 'text-ok' : rate >= 60 ? 'text-warn' : 'text-bad')}>{rate}%</span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2">
+                  <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface2">
                     <div
                       className={cx('h-full rounded-full', rate >= 80 ? 'bg-ok' : rate >= 60 ? 'bg-warn' : 'bg-bad')}
                       style={{ width: `${rate}%` }}
@@ -274,12 +280,12 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
               );
             })}
           </div>
-        </Card>
+        </section>
       )}
 
       {rounds && rounds.length > 1 && (
-        <Card className="mb-6 p-5">
-          <div className="mb-3 text-sm font-semibold">各轮成绩进步曲线</div>
+        <section className="mb-6 border-b border-line/70 pb-6">
+          <div className="mb-3 text-xs font-semibold text-muted">各轮成绩进步曲线</div>
           <PaperRoundsChart
             rounds={rounds.map((r) => ({
               id: r.session.id,
@@ -290,20 +296,20 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
             currentSessionId={s.id}
             onSelectSession={(id) => navigate({ name: 'result', sessionId: id })}
           />
-          <div className="mt-3 flex gap-2.5 overflow-x-auto pt-1">
+          <div className="mt-3 flex gap-2 overflow-x-auto pt-1">
             {rounds.map((r) => (
               <button
                 key={r.session.id}
                 type="button"
                 onClick={() => navigate({ name: 'result', sessionId: r.session.id })}
-                className={cx('min-w-24 shrink-0 rounded-theme border px-3.5 py-2 text-left', r.session.id === s.id ? 'border-primary bg-primary-soft' : 'border-line hover:bg-surface2')}
+                className={cx('min-w-24 shrink-0 rounded-lg border px-3 py-1.5 text-left', r.session.id === s.id ? 'border-primary bg-primary-soft/60' : 'border-line hover:bg-surface')}
               >
-                <div className="text-xs text-muted">第 {r.session.round} 轮</div>
-                <div className="text-base font-bold tabular-nums">{r.session.result ? +r.session.result.score.toFixed(1) : '—'}</div>
+                <div className="text-[11px] text-muted">第 {r.session.round} 轮</div>
+                <div className="text-sm font-bold tabular-nums">{r.session.result ? +r.session.result.score.toFixed(1) : '—'}</div>
               </button>
             ))}
           </div>
-        </Card>
+        </section>
       )}
 
       <div className="mb-4 flex flex-wrap gap-1.5">
@@ -319,21 +325,21 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
             key={k}
             type="button"
             onClick={() => setFilter(k)}
-            className={cx('rounded-full border px-3 py-1 text-sm', filter === k ? 'border-primary bg-primary text-primary-fg' : 'border-line hover:bg-surface2')}
+            className={cx('rounded-full border px-3 py-1 text-xs font-medium transition-colors sm:text-sm', filter === k ? 'border-primary bg-primary text-primary-fg' : 'border-line text-muted hover:bg-surface hover:text-fg')}
           >
             {label}
           </button>
         ))}
       </div>
 
-      <div className="space-y-4">
+      <div className="divide-y divide-line/70 border-y border-line/70">
         {visible.map((id) => {
           const q = qmap.get(id);
           if (!q) return null;
           const g = per[id];
           const i = s.questionIds.indexOf(id);
           return (
-            <Card key={id} className="p-5">
+            <div key={id} className="py-5">
               <div className="mb-3 flex items-center gap-2 text-xs">
                 {g === null || g === undefined ? (
                   <Badge>未作答</Badge>
@@ -379,7 +385,7 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
                 gradingRules={rules}
                 fontSize={prefs.fontSize}
               />
-            </Card>
+            </div>
           );
         })}
         {visible.length === 0 && <div className="py-10 text-center text-sm text-muted">没有符合条件的题目</div>}
@@ -391,16 +397,6 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
         questions={printableList}
         parents={qmap}
       />
-    </div>
-  );
-}
-
-function Stat({ label, value, tone, sub }: { label: string; value: number; tone?: 'ok' | 'bad'; sub?: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-xl bg-bg/80 px-3 py-2.5 text-center sm:items-start sm:px-4 sm:py-3 sm:text-left">
-      <div className={cx('text-xl font-bold tabular-nums sm:text-2xl', tone === 'ok' && 'text-ok', tone === 'bad' && 'text-bad')}>{value}</div>
-      <div className="text-[11px] text-muted sm:text-xs">{label}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-muted">{sub}</div>}
     </div>
   );
 }

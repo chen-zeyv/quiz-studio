@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, CornerDownLeft, Library, Play, Search, X } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, CircleAlert, CornerDownLeft, Library, Play, Search, Settings, Star, X } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type Bank, type Question } from '../db/types';
 import { startListSession } from '../db/sessionService';
 import { triggerFeedback } from '../core/feedback';
-import { useUI } from '../store/ui';
+import { useUI, type Route } from '../store/ui';
 import { Badge, Button, IconButton, Kbd, cx } from './ui';
 
 interface SearchData {
@@ -12,6 +12,13 @@ interface SearchData {
   bankMap: Map<string, Bank>;
   questions: Question[];
 }
+
+const QUICK_ROUTES: { id: string; label: string; route: Route; icon: typeof Star }[] = [
+  { id: 'wrong', label: '错题攻坚', route: { name: 'wrong' }, icon: CircleAlert },
+  { id: 'starred', label: '收藏与笔记', route: { name: 'starred' }, icon: Star },
+  { id: 'io', label: '导入 / 导出', route: { name: 'io' }, icon: ArrowLeftRight },
+  { id: 'settings', label: '偏好设置', route: { name: 'settings' }, icon: Settings },
+];
 
 function stripMd(md: string, max = 90): string {
   const s = md.replace(/[#>*_`$]/g, '').replace(/\s+/g, ' ').trim();
@@ -25,7 +32,7 @@ function HighlightText({ text, kw }: { text: string; kw: string }) {
   return (
     <>
       {text.slice(0, idx)}
-      <mark className="rounded bg-primary-soft px-0.5 text-primary font-medium">{text.slice(idx, idx + kw.length)}</mark>
+      <mark className="rounded bg-primary-soft px-0.5 font-medium text-primary">{text.slice(idx, idx + kw.length)}</mark>
       {text.slice(idx + kw.length)}
     </>
   );
@@ -38,6 +45,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
   const [data, setData] = useState<SearchData | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQuery(query), 100);
@@ -70,12 +78,13 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
 
   const kw = debouncedQuery.trim();
   const results = useMemo(() => {
-    if (!data) return { banks: [] as Bank[], questions: [] as Question[] };
+    if (!data) return { banks: [] as Bank[], questions: [] as Question[], routes: kw ? [] : QUICK_ROUTES };
     const lower = kw.toLowerCase();
     if (!lower) {
-      return { banks: data.banks.slice(0, 6), questions: [] as Question[] };
+      return { banks: data.banks.slice(0, 6), questions: [] as Question[], routes: QUICK_ROUTES };
     }
     const banks = data.banks.filter((b) => b.name.toLowerCase().includes(lower) || b.description.toLowerCase().includes(lower)).slice(0, 5);
+    const routes = QUICK_ROUTES.filter((r) => r.label.toLowerCase().includes(lower));
     const questions: Question[] = [];
     for (const q of data.questions) {
       if (q.type === 'material') continue;
@@ -85,12 +94,13 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
         if (questions.length >= 25) break;
       }
     }
-    return { banks, questions };
+    return { banks, questions, routes };
   }, [data, kw]);
 
   const flatItems = useMemo(() => {
     return [
       ...results.banks.map((b) => ({ kind: 'bank' as const, bank: b })),
+      ...results.routes.map((r) => ({ kind: 'route' as const, routeItem: r })),
       ...results.questions.map((q) => ({ kind: 'question' as const, question: q })),
     ];
   }, [results]);
@@ -99,12 +109,22 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
     setActiveIdx(0);
   }, [kw]);
 
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-cmd-idx="${activeIdx}"]`);
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [activeIdx]);
+
   if (!open) return null;
 
   const triggerItem = async (item: (typeof flatItems)[number]) => {
     triggerFeedback('tap');
     if (item.kind === 'bank') {
       navigate({ name: 'bank', bankId: item.bank.id });
+      onClose();
+      return;
+    }
+    if (item.kind === 'route') {
+      navigate(item.routeItem.route);
       onClose();
       return;
     }
@@ -125,6 +145,9 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
     if (s) navigate({ name: 'session', sessionId: s.id });
     onClose();
   };
+
+  const routeStartIdx = results.banks.length;
+  const questionStartIdx = results.banks.length + results.routes.length;
 
   return (
     <div
@@ -155,7 +178,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
                 triggerItem(flatItems[activeIdx]);
               }
             }}
-            placeholder="搜题干、选项、考点、口诀或题库名…"
+            placeholder="搜题干、选项、考点、题库或功能…"
             className="flex-1 bg-transparent text-[15px] text-fg placeholder:text-muted focus:outline-none sm:text-sm"
           />
           {query && (
@@ -171,67 +194,109 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2">
+        <div ref={listRef} className="flex-1 overflow-y-auto p-2">
           {flatItems.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted">
-              {kw ? `没有找到包含「${kw}」的题库或题目` : '暂无题库'}
+              {kw ? `没有找到包含「${kw}」的结果` : '暂无内容'}
             </div>
           ) : (
             <div className="space-y-0.5">
-              {results.banks.length > 0 && (
-                <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
-                  {kw ? '匹配题库' : '快捷进入题库'}
-                </div>
-              )}
               {flatItems.map((item, idx) => {
                 const active = idx === activeIdx;
-                if (item.kind === 'bank') {
-                  return (
-                    <button
-                      key={`b-${item.bank.id}`}
-                      type="button"
-                      onMouseEnter={() => setActiveIdx(idx)}
-                      onClick={() => triggerItem(item)}
-                      className={cx(
-                        'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors',
-                        active ? 'bg-primary-soft text-primary' : 'hover:bg-bg',
-                      )}
-                    >
-                      <Library size={16} className="shrink-0" />
-                      <span className="min-w-0 flex-1 truncate font-medium">
-                        <HighlightText text={item.bank.name} kw={kw} />
-                      </span>
-                      <CornerDownLeft size={14} className={cx('hidden shrink-0 opacity-0 transition sm:block', active && 'opacity-70')} />
-                    </button>
-                  );
-                }
-                const q = item.question;
-                const bankName = data?.bankMap.get(q.bankId)?.name;
+                const showBankHeader = idx === 0 && results.banks.length > 0;
+                const showRouteHeader = idx === routeStartIdx && results.routes.length > 0;
+                const showQuestionHeader = idx === questionStartIdx && results.questions.length > 0;
+
                 return (
-                  <button
-                    key={`q-${q.id}`}
-                    type="button"
-                    onMouseEnter={() => setActiveIdx(idx)}
-                    onClick={() => triggerItem(item)}
-                    className={cx(
-                      'flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors',
-                      active ? 'bg-primary-soft/80' : 'hover:bg-bg',
+                  <div key={item.kind === 'bank' ? `b-${item.bank.id}` : item.kind === 'route' ? `r-${item.routeItem.id}` : `q-${item.question.id}`}>
+                    {showBankHeader && (
+                      <div className="px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-muted">
+                        {kw ? '题库' : '最近题库'}
+                      </div>
                     )}
-                  >
-                    <BookOpen size={15} className="mt-0.5 shrink-0 text-primary" />
-                    <div className="min-w-0 flex-1">
-                      <div className="line-clamp-2 text-sm text-fg">
-                        <HighlightText text={stripMd(q.stem, 110)} kw={kw} />
+                    {showRouteHeader && (
+                      <div className={cx('px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-muted', idx > 0 && 'mt-1.5 border-t border-line/60 pt-2.5')}>
+                        快捷跳转
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                        <Badge>{QUESTION_TYPE_LABEL[q.type]}</Badge>
-                        {bankName && <span>{bankName}</span>}
-                        {q.tags.slice(0, 3).map((t) => (
-                          <span key={t}>#{t}</span>
-                        ))}
+                    )}
+                    {showQuestionHeader && (
+                      <div className={cx('px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-muted', idx > 0 && 'mt-1.5 border-t border-line/60 pt-2.5')}>
+                        题目（{results.questions.length}）
                       </div>
-                    </div>
-                  </button>
+                    )}
+
+                    {item.kind === 'bank' ? (
+                      <button
+                        type="button"
+                        data-cmd-idx={idx}
+                        onMouseEnter={() => setActiveIdx(idx)}
+                        onClick={() => triggerItem(item)}
+                        className={cx(
+                          'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors',
+                          active ? 'bg-surface2 font-medium text-fg' : 'text-fg/90 hover:bg-bg',
+                        )}
+                      >
+                        <Library size={15} className={cx('shrink-0', active ? 'text-primary' : 'text-muted')} />
+                        <span className="min-w-0 flex-1 truncate">
+                          <HighlightText text={item.bank.name} kw={kw} />
+                        </span>
+                        <CornerDownLeft size={13} className={cx('hidden shrink-0 text-muted transition sm:block', active ? 'opacity-80' : 'opacity-0')} />
+                      </button>
+                    ) : item.kind === 'route' ? (
+                      (() => {
+                        const Icon = item.routeItem.icon;
+                        return (
+                          <button
+                            type="button"
+                            data-cmd-idx={idx}
+                            onMouseEnter={() => setActiveIdx(idx)}
+                            onClick={() => triggerItem(item)}
+                            className={cx(
+                              'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors',
+                              active ? 'bg-surface2 font-medium text-fg' : 'text-fg/90 hover:bg-bg',
+                            )}
+                          >
+                            <Icon size={15} className={cx('shrink-0', active ? 'text-primary' : 'text-muted')} />
+                            <span className="min-w-0 flex-1 truncate">
+                              <HighlightText text={item.routeItem.label} kw={kw} />
+                            </span>
+                            <CornerDownLeft size={13} className={cx('hidden shrink-0 text-muted transition sm:block', active ? 'opacity-80' : 'opacity-0')} />
+                          </button>
+                        );
+                      })()
+                    ) : (
+                      (() => {
+                        const q = item.question;
+                        const bankName = data?.bankMap.get(q.bankId)?.name;
+                        return (
+                          <button
+                            type="button"
+                            data-cmd-idx={idx}
+                            onMouseEnter={() => setActiveIdx(idx)}
+                            onClick={() => triggerItem(item)}
+                            className={cx(
+                              'flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors',
+                              active ? 'bg-surface2' : 'hover:bg-bg',
+                            )}
+                          >
+                            <BookOpen size={15} className={cx('mt-0.5 shrink-0', active ? 'text-primary' : 'text-muted')} />
+                            <div className="min-w-0 flex-1">
+                              <div className="line-clamp-2 text-sm text-fg">
+                                <HighlightText text={stripMd(q.stem, 110)} kw={kw} />
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                                <Badge>{QUESTION_TYPE_LABEL[q.type]}</Badge>
+                                {bankName && <span>{bankName}</span>}
+                                {q.tags.slice(0, 3).map((t) => (
+                                  <span key={t}>#{t}</span>
+                                ))}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })()
+                    )}
+                  </div>
                 );
               })}
             </div>

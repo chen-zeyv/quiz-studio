@@ -95,7 +95,7 @@ function fmtSize(bytes: number): string {
 }
 
 export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
-  const { navigate, setPrefs, prefs } = useUI();
+  const { navigate, setPrefs, prefs, consumeImportFiles } = useUI();
   const banks = useLiveQuery(() => db.banks.toArray(), []) ?? [];
 
   // 一级主视图：导入 / 导出分离，保持极度清爽
@@ -146,6 +146,12 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
     const hasH1 = /^#\s/m.test(text);
     setDropFirst(hasH1 && firstLevels.size === 1);
   }, [text, textParsed.items, mode]);
+
+  useEffect(() => {
+    const queued = consumeImportFiles();
+    if (queued.length) handleFiles(queued);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleFiles = async (fileList: FileList | File[]) => {
     const list = Array.from(fileList);
@@ -310,11 +316,11 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
   const textTotalCount = Object.values(textCounts).reduce((a, b) => a + b, 0);
   const activeWarnings = activeEntry ? [...activeEntry.docWarnings, ...collectItemWarnings(activeEntry.items)] : [];
 
-  const exportFormats: { id: 'zip' | 'xlsx' | 'md' | 'json'; title: string; sub: string; icon: typeof Archive; tone: string }[] = [
-    { id: 'zip', title: '完整备份 (.qbank.zip)', sub: '含图片与学习进度，跨设备迁移', icon: Archive, tone: 'bg-primary-soft text-primary' },
-    { id: 'xlsx', title: 'Excel 表格 (.xlsx)', sub: '便于编辑与整理', icon: FileSpreadsheet, tone: 'bg-ok-soft text-ok' },
-    { id: 'md', title: 'Markdown 文本 (.md)', sub: '纯文本阅读与存档', icon: FileCode2, tone: 'bg-warn-soft text-warn' },
-    { id: 'json', title: 'JSON 数据 (.json)', sub: '不含图片', icon: FileJson, tone: 'bg-surface2 text-fg' },
+  const exportFormats: { id: 'zip' | 'xlsx' | 'md' | 'json'; title: string; sub: string; icon: typeof Archive }[] = [
+    { id: 'zip', title: '完整备份 (.qbank.zip)', sub: '含图片与学习进度，跨设备迁移', icon: Archive },
+    { id: 'xlsx', title: 'Excel 表格 (.xlsx)', sub: '便于编辑与整理', icon: FileSpreadsheet },
+    { id: 'md', title: 'Markdown 文本 (.md)', sub: '纯文本阅读与存档', icon: FileCode2 },
+    { id: 'json', title: 'JSON 数据 (.json)', sub: '不含图片', icon: FileJson },
   ];
 
   return (
@@ -688,9 +694,9 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                   type="button"
                   disabled={busy || !exportIds.size}
                   onClick={() => doExport(f.id)}
-                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-bg/60 active:bg-surface2/60 disabled:opacity-40"
+                  className="group flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-bg/60 active:bg-surface2/60 disabled:opacity-40"
                 >
-                  <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', f.tone)}>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface2 text-muted transition-colors group-hover:bg-primary-soft group-hover:text-primary">
                     {busy ? <Loader2 size={17} className="animate-spin" /> : <Icon size={17} />}
                   </span>
                   <div className="min-w-0 flex-1">

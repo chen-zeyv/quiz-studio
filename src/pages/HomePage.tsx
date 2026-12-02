@@ -178,7 +178,7 @@ export function HomePage() {
             </div>
 
             {overview && (
-              <div className="hidden items-end gap-1.5 sm:flex">
+              <div className="flex items-end gap-1.5">
                 {overview.last7Days.map((d) => {
                   const h = d.count === 0 ? 5 : Math.max(10, Math.round((d.count / maxDayCount) * 34));
                   const isToday = d.label === '今';

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type QuestionType, type SessionKind } from '../db/types';
 import { descendantChapterIds } from '../db/repo';
@@ -17,6 +18,8 @@ const KINDS: { kind: SessionKind; label: string }[] = [
 ];
 
 const TYPES: QuestionType[] = ['single', 'multiple', 'judge', 'fill', 'subjective'];
+const LIMIT_PRESETS = [0, 10, 20, 50] as const;
+const DURATION_PRESETS = [0, 30, 60, 120] as const;
 
 export function PracticeSetup({
   open,
@@ -39,14 +42,21 @@ export function PracticeSetup({
   const [types, setTypes] = useState<QuestionType[]>([]);
   const [order, setOrder] = useState<PracticeOrder>(prefs.defaultOrder);
   const [limit, setLimit] = useState(0);
+  const [customLimit, setCustomLimit] = useState(false);
   const [duration, setDuration] = useState(60);
+  const [customDuration, setCustomDuration] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setKind(initialKind);
     setChapterId(initialChapterId ?? '');
     setLimit(initialKind === 'exam' ? 50 : 0);
+    setCustomLimit(false);
+    setDuration(60);
+    setCustomDuration(false);
     setOrder(initialKind === 'exam' ? 'random' : prefs.defaultOrder);
+    setAdvancedOpen(false);
   }, [open, initialKind, initialChapterId, prefs.defaultOrder]);
 
   const data = useLiveQuery(async () => {
@@ -69,6 +79,7 @@ export function PracticeSetup({
   }, [chapterId, tags, types, order, limit, data]);
 
   const matched = useMemo(() => (data ? selectQuestions(data.questions, data.chapters, data.stats, { ...filter, limit: 0 }).length : 0), [data, filter]);
+  const advancedCount = types.length + tags.length;
 
   const start = async () => {
     const chapterName = chapterId === '__none__' ? '未分类' : chapterOptions.find((c) => c.id === chapterId)?.label.trim();
@@ -92,11 +103,11 @@ export function PracticeSetup({
       open={open}
       onClose={onClose}
       title="开始刷题"
-      width={640}
+      width={540}
       footer={
         <>
-          <span className="mr-auto self-center text-sm text-muted">
-            符合条件 <b className="text-fg">{matched}</b> 题{limit > 0 && matched > limit && `，抽取 ${limit} 题`}
+          <span className="mr-auto self-center text-sm text-muted tabular-nums">
+            共 <b className="text-fg">{matched}</b> 题{limit > 0 && matched > limit && `，抽取 ${limit} 题`}
           </span>
           <Button onClick={onClose}>取消</Button>
           <Button variant="primary" onClick={start} disabled={matched === 0}>
@@ -106,12 +117,13 @@ export function PracticeSetup({
       }
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-1.5 rounded-theme bg-surface2 p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface2 p-1">
           {KINDS.map((k) => (
             <button
               key={k.kind}
               type="button"
               onClick={() => {
+                triggerFeedback('tap');
                 setKind(k.kind);
                 if (k.kind === 'exam') {
                   setOrder('random');
@@ -119,8 +131,8 @@ export function PracticeSetup({
                 }
               }}
               className={cx(
-                'rounded-theme py-2 text-sm font-medium transition-colors',
-                kind === k.kind ? 'bg-surface text-primary shadow-2xs' : 'text-muted hover:text-fg',
+                'rounded-md py-1.5 text-sm font-medium transition-colors',
+                kind === k.kind ? 'bg-surface text-fg shadow-2xs' : 'text-muted hover:text-fg',
               )}
             >
               {k.label}
@@ -149,91 +161,170 @@ export function PracticeSetup({
               ))}
             </Select>
           </Field>
-          <Field label="题量（0 = 全部）">
-            <div className="space-y-1.5">
-              <Input type="number" min={0} value={limit} onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))} />
-              <div className="flex flex-wrap gap-1.5">
-                {([0, 10, 20, 50] as const).map((n) => (
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-muted">题量</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {LIMIT_PRESETS.map((n) => {
+              const active = !customLimit && limit === n;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => {
+                    triggerFeedback('tap');
+                    setCustomLimit(false);
+                    setLimit(n);
+                  }}
+                  className={cx(
+                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    active ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
+                  )}
+                >
+                  {n === 0 ? '全部' : `${n} 题`}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setCustomLimit(true)}
+              className={cx(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                customLimit ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
+              )}
+            >
+              自定义
+            </button>
+            {customLimit && (
+              <Input
+                type="number"
+                min={0}
+                value={limit}
+                onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))}
+                className="!h-8 !w-24 text-xs"
+                placeholder="题数"
+              />
+            )}
+          </div>
+        </div>
+
+        {kind === 'exam' && (
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-muted">考试时长</div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DURATION_PRESETS.map((m) => {
+                const active = !customDuration && duration === m;
+                return (
                   <button
-                    key={n}
+                    key={m}
                     type="button"
                     onClick={() => {
                       triggerFeedback('tap');
-                      setLimit(n);
+                      setCustomDuration(false);
+                      setDuration(m);
                     }}
                     className={cx(
-                      'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
-                      limit === n ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-line text-muted hover:bg-surface2',
+                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                      active ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
                     )}
                   >
-                    {n === 0 ? '全部' : `${n} 题`}
+                    {m === 0 ? '不计时' : `${m} 分钟`}
                   </button>
-                ))}
-              </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setCustomDuration(true)}
+                className={cx(
+                  'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  customDuration ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
+                )}
+              >
+                自定义
+              </button>
+              {customDuration && (
+                <Input
+                  type="number"
+                  min={0}
+                  value={duration}
+                  onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))}
+                  className="!h-8 !w-24 text-xs"
+                  placeholder="分钟"
+                />
+              )}
             </div>
-          </Field>
-          {kind === 'exam' && (
-            <Field label="时长（分钟，0 = 不计时）">
+          </div>
+        )}
+
+        {/* 二级折叠区：题型、标签与乱序选项 */}
+        <div className="border-t border-line/70 pt-3">
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((v) => !v)}
+            className="flex w-full items-center justify-between py-1 text-xs font-medium text-muted hover:text-fg"
+          >
+            <span className="flex items-center gap-1.5">
+              {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              题型、标签与选项设置
+              {advancedCount > 0 && <span className="text-primary">（已选 {advancedCount}）</span>}
+            </span>
+            <span>{advancedOpen ? '收起' : '展开'}</span>
+          </button>
+
+          {advancedOpen && (
+            <div className="mt-3 space-y-3.5">
               <div className="space-y-1.5">
-                <Input type="number" min={0} value={duration} onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))} />
+                <div className="text-xs text-muted">题型</div>
                 <div className="flex flex-wrap gap-1.5">
-                  {([0, 30, 60, 120] as const).map((m) => (
+                  {TYPES.map((t) => (
                     <button
-                      key={m}
+                      key={t}
                       type="button"
-                      onClick={() => {
-                        triggerFeedback('tap');
-                        setDuration(m);
-                      }}
+                      onClick={() => setTypes(toggle(types, t))}
                       className={cx(
-                        'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
-                        duration === m ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-line text-muted hover:bg-surface2',
+                        'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                        types.includes(t) ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
                       )}
                     >
-                      {m === 0 ? '不计时' : `${m} 分钟`}
+                      {QUESTION_TYPE_LABEL[t]}
                     </button>
                   ))}
                 </div>
               </div>
-            </Field>
+
+              {allTags.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs text-muted">标签</div>
+                  <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+                    {allTags.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTags(toggle(tags, t))}
+                        className={cx(
+                          'rounded-full border px-2.5 py-0.5 text-xs transition-colors',
+                          tags.includes(t) ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
+                        )}
+                      >
+                        #{t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {kind !== 'memorize' && (
+                <div className="divide-y divide-line/60 border-t border-line/60 pt-1">
+                  <Toggle checked={prefs.shuffleOptions} onChange={(v) => setPrefs({ shuffleOptions: v })} label="随机打乱选项" />
+                  {kind === 'practice' && (
+                    <Toggle checked={!!prefs.instantSubmit} onChange={(v) => setPrefs({ instantSubmit: v })} label="单选/判断点选即判" />
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
-
-        <Field label="题型">
-          <div className="flex flex-wrap gap-1.5">
-            {TYPES.map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTypes(toggle(types, t))}
-                className={cx('rounded-full border px-3 py-1 text-sm', types.includes(t) ? 'border-primary bg-primary-soft text-primary' : 'border-line hover:bg-surface2')}
-              >
-                {QUESTION_TYPE_LABEL[t]}
-              </button>
-            ))}
-          </div>
-        </Field>
-
-        {allTags.length > 0 && (
-          <Field label="标签">
-            <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-              {allTags.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTags(toggle(tags, t))}
-                  className={cx('rounded-full border px-2.5 py-0.5 text-xs', tags.includes(t) ? 'border-primary bg-primary-soft text-primary' : 'border-line hover:bg-surface2')}
-                >
-                  #{t}
-                </button>
-              ))}
-            </div>
-          </Field>
-        )}
-
-        {kind !== 'memorize' && (
-          <Toggle checked={prefs.shuffleOptions} onChange={(v) => setPrefs({ shuffleOptions: v })} label="随机打乱选项" />
-        )}
       </div>
     </Modal>
   );

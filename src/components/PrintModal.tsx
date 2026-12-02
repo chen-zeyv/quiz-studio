@@ -4,6 +4,7 @@ import { Download, Printer } from 'lucide-react';
 import { QUESTION_TYPE_LABEL, type Question } from '../db/types';
 import { parseAnalysisSections } from '../core/analysis';
 import { triggerFeedback } from '../core/feedback';
+import { getPlatform } from '../core/platform';
 import { downloadBlob } from '../io/qbank';
 import { RichText } from './RichText';
 import { Badge, Button, Modal, Toggle, cx, toast } from './ui';
@@ -238,18 +239,27 @@ export function PrintModal({
       <Modal
         open={open}
         onClose={onClose}
-        title="打印 / 导出试卷"
+        title={getPlatform().isCapacitor && getPlatform().isAndroid ? '导出试卷' : '打印 / 导出试卷'}
         width={760}
         footer={
-          <>
-            <Button onClick={onClose}>关闭</Button>
-            <Button icon={<Download size={15} />} disabled={!printableQuestions.length || exporting} onClick={exportMarkdownSheet}>
-              导出 Markdown
-            </Button>
-            <Button variant="primary" icon={<Printer size={15} />} disabled={!printableQuestions.length} onClick={() => window.print()}>
-              打印 / PDF
-            </Button>
-          </>
+          getPlatform().isCapacitor && getPlatform().isAndroid ? (
+            <>
+              <Button onClick={onClose}>关闭</Button>
+              <Button variant="primary" icon={<Download size={15} />} disabled={!printableQuestions.length || exporting} onClick={exportMarkdownSheet}>
+                导出 Markdown 试卷
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button onClick={onClose}>关闭</Button>
+              <Button icon={<Download size={15} />} disabled={!printableQuestions.length || exporting} onClick={exportMarkdownSheet}>
+                导出 Markdown
+              </Button>
+              <Button variant="primary" icon={<Printer size={15} />} disabled={!printableQuestions.length} onClick={() => window.print()}>
+                打印 / PDF
+              </Button>
+            </>
+          )
         }
       >
         <div className="space-y-4">

@@ -166,6 +166,38 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Windows 桌面端（Tauri / WebView2）：Fluent 字体栈与清晰细滚动条 */
+[data-platform='windows'] body {
+  font-family: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+}
+[data-platform='windows'] ::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+[data-platform='windows'] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 9px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+[data-platform='windows'] ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Android 移动端：禁用按钮与导航误长按选中，弱化滚动条 */
+[data-platform='android'] button,
+[data-platform='android'] nav,
+[data-platform='android'] header {
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-platform='android'] ::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
+
 .rounded-theme {
   border-radius: var(--radius);
 }

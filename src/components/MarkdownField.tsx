@@ -120,6 +120,18 @@ export function MarkdownField({
           placeholder={placeholder}
           className="rounded-none border-0 font-mono text-[13px] focus:ring-0"
           onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+              e.preventDefault();
+              insert('**', '**', '重点');
+            } else if ((e.ctrlKey || e.metaKey) && e.key === '`') {
+              e.preventDefault();
+              insert('`', '`', 'code');
+            } else if (e.key === 'Tab' && !e.shiftKey) {
+              e.preventDefault();
+              insert('  ');
+            }
+          }}
           onPaste={(e) => {
             const files = Array.from(e.clipboardData.files);
             if (files.some((f) => f.type.startsWith('image/'))) {
