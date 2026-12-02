@@ -369,6 +369,106 @@ B. 乙`,
       expect(p.options).toEqual(['第一项', '第二项', '第三项']);
       expect(p.answer).toEqual(['1']);
     });
+
+    it('答案行含英文词或解释文字时不串扰选项字母（AlphaFold2 / DNA / GDP / 选B，不是C）', () => {
+      const { items, warnings } = parseQuestionText(
+        `1. 题干一
+A. 甲
+B. 乙
+C. 丙
+D. 丁
+答案：B（因为AlphaFold2的DNA）
+
+2. 题干二
+A. 甲
+B. 乙
+C. 丙
+D. 丁
+答案：选B，不是C
+
+3. 题干三
+A. 甲
+B. 乙
+C. 丙
+D. 丁
+答案：A，GDP增长
+
+4. 题干四
+A. 甲
+B. 乙
+C. 丙
+D. 丁
+答案：本题考察AlphaFold2，选AC`,
+      );
+      expect(warnings).toEqual([]);
+      expect(items[0]).toMatchObject({ type: 'single', answer: ['1'] });
+      expect(items[1]).toMatchObject({ type: 'single', answer: ['1'] });
+      expect(items[2]).toMatchObject({ type: 'single', answer: ['0'] });
+      expect(items[3]).toMatchObject({ type: 'multiple', answer: ['0', '2'] });
+    });
+
+    it('支持句首括号答案（（√）… / (×)… / （B）…）并剥离防泄题', () => {
+      const { items, warnings } = parseQuestionText(
+        `1. （√）实践是检验真理的唯一标准。
+2. (×) 剩余价值在流通中产生。
+3. （B）利用人工智能预测蛋白质三维结构说明（ ）
+A. 甲
+B. 乙
+C. 丙`,
+      );
+      expect(warnings).toEqual([]);
+      expect(items[0]).toMatchObject({ type: 'judge', stem: '实践是检验真理的唯一标准。', answer: ['true'] });
+      expect(items[1]).toMatchObject({ type: 'judge', stem: '剩余价值在流通中产生。', answer: ['false'] });
+      expect(items[2]).toMatchObject({ type: 'single', stem: '利用人工智能预测蛋白质三维结构说明（ ）', answer: ['1'] });
+    });
+
+    it('支持小写选项 a./b./c. 与全角题号，且不误切选项中的 e.g. / USB.', () => {
+      const { items, warnings } = parseQuestionText(
+        `１．下列哪项正确？
+a. 第一项
+b. 第二项
+c. 第三项
+答案：b
+
+２．英文缩写测试
+A. 例如 e.g. 蛋白质折叠
+B. 详见 USB. 接口说明
+答案：A`,
+      );
+      expect(warnings).toEqual([]);
+      expect(items).toHaveLength(2);
+      expect(items[0]).toMatchObject({ num: 1, options: ['第一项', '第二项', '第三项'], answer: ['1'] });
+      expect(items[1]).toMatchObject({
+        num: 2,
+        options: ['例如 e.g. 蛋白质折叠', '详见 USB. 接口说明'],
+        answer: ['0'],
+      });
+    });
+
+    it('支持填空题括号空位校验、多行题干末行内联答案与小写/多样题号分离答案区', () => {
+      const fillRes = parseQuestionText(
+        `三、填空题
+1. 马克思主义最鲜明的品格是（ ）和（ ）。
+答案：实践性`,
+      );
+      expect(fillRes.items[0].type).toBe('fill');
+      expect(fillRes.items[0].warnings).toEqual(['题干有 2 个空，但答案有 1 项']);
+
+      const multiStem = parseQuestionText(
+        `1. 第一行题干
+第二行题干（ ） 答案：B
+A. 甲
+B. 乙`,
+      );
+      expect(multiStem.warnings).toEqual([]);
+      expect(multiStem.items[0]).toMatchObject({ stem: '第一行题干\n第二行题干（ ）', answer: ['1'] });
+
+      const detached = parseDetachedAnswers('1-3 abc\n第4题 d\n【5】对');
+      expect(detached.get(1)?.answer).toBe('A');
+      expect(detached.get(3)?.answer).toBe('C');
+      expect(detached.get(4)?.answer).toBe('d');
+      expect(detached.get(5)?.answer).toBe('对');
+    });
   });
 });
 

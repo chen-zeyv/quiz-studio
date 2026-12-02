@@ -41,13 +41,14 @@ export interface ParseOutput {
 const RE_HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
 const RE_SECTION_HEADER = /^\s*[一二三四五六七八九十]+[、.．]\s*(.+)$/;
 const RE_DETACHED_ANSWER_HEADER = /^\s*(?:#{1,6}\s*)?[【\[=—\-*]*\s*(参考答案(?:与解析|及解析)?|答案(?:与解析|及解析|汇总|速查)|标准答案(?:与解析|及解析)?)\s*[】\]=—\-*:：]*\s*$/;
-/** 匹配常见题号：1. / 1、 / 1） / 1： / 第1题 / 【1】 / [1] */ 
-const RE_QUESTION = /^\s*(?:第\s*(\d{1,4})\s*题\s*[.、．:：)）]?|[【\[]\s*(\d{1,4})\s*[】\]]\s*[.、．:：]?|(\d{1,4})\s*[.、．)）:：])\s*(?!\d)(.*)$/;
-const RE_SUB = /^\s*[（(]\s*(\d{1,3})\s*[)）]\s*(.*)$/;
-/** 匹配常见选项：A. / A、 / (A) / A：，以及“A 中文或数字内容”无标点空格写法 */
-const RE_OPTION = /^\s*[（(]?([A-HＡ-Ｈ])(?:\s*(?:[)）]\s*[.、．:：]?|[.、．:：])\s*|\s+(?=[\u4e00-\u9fa5\d“"‘'（(]))(.*)$/;
-/** 选项切分点：字母标记前可有空白也可无（“具体D.”这类连写），由后续字母递增校验兜底 */
-const RE_OPTION_SPLIT = /\s*(?=[（(]?[A-HＡ-Ｈ]\s*(?:[)）]|[.、．:：]))/;
+/** 匹配常见题号：1. / 1、 / 1） / 1： / １． / 第1题 / 【1】 / [1] */
+const RE_QUESTION = /^\s*(?:第\s*([0-9０-９]{1,4})\s*题\s*[.、．:：)）]?|[【\[]\s*([0-9０-９]{1,4})\s*[】\]]\s*[.、．:：]?|([0-9０-９]{1,4})\s*[.、．)）:：])\s*(?![0-9０-９])(.*)$/;
+const RE_SUB = /^\s*[（(]\s*([0-9０-９]{1,3})\s*[)）]\s*(.*)$/;
+/** 匹配常见选项：A. / A、 / (A) / A： / a. / (a)，以及“A 中文或数字内容”无标点空格写法（裸空格写法仅限大写，避免误伤英文句首 a） */
+const RE_OPTION = /^\s*(?:[（(]?([A-Ha-hＡ-Ｈａ-ｈ])\s*(?:[)）]\s*[.、．:：]?|[.、．:：])\s*|[（(]?([A-HＡ-Ｈ])\s+(?=[\u4e00-\u9fa5\d“"‘'（(]))(.*)$/;
+/** 选项切分点：区分大小写并要求前一位不是英文字母或句点，避免切开 USB. / Fig. / e.g. 等英文缩写 */
+const RE_OPTION_SPLIT_UPPER = /\s*(?<![A-Za-z.])(?=[（(]?[A-HＡ-Ｈ]\s*(?:[)）]|[.、．:：]))/;
+const RE_OPTION_SPLIT_LOWER = /\s*(?<![A-Za-z.])(?=[（(]?[a-hａ-ｈ]\s*(?:[)）]|[.、．:：]))/;
 const RE_TYPE_TAG = /^\s*[【\[](单选题?|多选题?|不定项(?:选择题?)?|判断题?|填空题?|简答题?|论述题?|主观题?|问答题?|材料题?|材料|案例分析题?)[】\]]\s*/;
 
 type Field = 'answer' | 'analysis' | 'tags' | 'difficulty';
@@ -235,6 +236,11 @@ function typeFromTag(tag: string): QuestionType {
 const FULLWIDTH_LETTER = (c: string) =>
   c.replace(/[Ａ-Ｚａ-ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).toUpperCase();
 
+const TO_ASCII_DIGITS = (s: string) =>
+  s.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+
+const IS_LOWER_ASCII_OR_FW = (c: string) => /[a-hａ-ｈ]/.test(c);
+
 const JUDGE_TRUE = /^(对|正确|√|✓|✔|t|true|是|yes|y)$/i;
 const JUDGE_FALSE = /^(错|错误|×|✗|✘|x|f|false|否|no|n)$/i;
 
@@ -286,20 +292,40 @@ function stripJudgeAnswerSuffix(stem: string): string {
   return head.length >= 4 ? head : stem;
 }
 
+/**
+ * 从答案文本中提取选项字母（A-H），防止英文词或解释性文字串入答案：
+ * 例如 “B（因为AlphaFold2的DNA）”、“选B，不是C”、“A，GDP增长” 都只提取正确选项字母。
+ */
 function parseChoiceLetters(raw: string): string[] {
-  const letters = FULLWIDTH_LETTER(raw).replace(/[^A-H]/g, '');
-  return Array.from(new Set(letters.split(''))).sort();
+  const norm = FULLWIDTH_LETTER(raw).trim();
+  if (!norm) return [];
+  const cleaned = norm
+    .replace(/^(?:正确|标准|参考)?(?:答案|选项)?\s*(?:为|是|:|：)?\s*/, '')
+    .replace(/^(?:本题)?(?:应选|选(?:择|项)?)\s*(?:为|是)?\s*/, '')
+    .replace(/^[（(\[【\s]+/, '');
+  const lead = cleaned.match(/^([A-H]+(?:[\s,，、/和与及&+]+[A-H]+)*)(?=\s*$|[^A-Za-z])/);
+  if (lead) {
+    const letters = lead[1].replace(/[^A-H]/g, '');
+    return Array.from(new Set(letters.split(''))).sort();
+  }
+  // 兜底：从整句中仅提取独立选项字母串（两侧均不能紧贴英文字母，避免提取 AlphaFold / DNA / GDP 中的字母）
+  const standalone = Array.from(norm.matchAll(/(?<![A-Za-z])[A-H]+(?![A-Za-z])/g))
+    .map((m) => m[0])
+    .join('');
+  return standalone ? Array.from(new Set(standalone.split(''))).sort() : [];
 }
 
+const RE_START_CHOICE_PAREN = /^[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】]\s*/;
 const RE_END_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】](\s*[。？?！!：:．.]?\s*)$/;
 const RE_END_CHOICE_AFTER_EMPTY_PAREN = /([（(]\s*[)）])\s*([A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*)(\s*[。？?！!：:．.]?\s*)$/;
 const RE_ANY_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】]/g;
 const RE_CHOICE_PAREN_FALSE_PREFIX = /(?:图|表|式|第|选项|维生素|附录|方案)\s*$/;
+const RE_START_JUDGE_PAREN = /^[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）\]】]\s*/;
 const RE_END_JUDGE_PAREN = /[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）\]】](\s*[。？?！!．.]?\s*)$/;
 
 /**
- * 识别并遮盖题干括号里自带的答案（如 “……说明（B）”、“……说明（b）”、“……说明[B]”、“……说明（）B”、“……的是（ABC）。”）：
- * - 选择题：仅当括号内字母全部落在当前选项范围内才提取，并替换为 “（　）” 防泄题；
+ * 识别并遮盖题干括号里自带的答案（如 “……说明（B）”、“……说明（b）”、“……说明[B]”、“……说明（）B”、“（B）……”、“……的是（ABC）。”）：
+ * - 选择题：仅当括号内字母全部落在当前选项范围内才提取，并替换为 “（　）” 或剥离句首泄题括号；
  * - 若同时存在独立的“答案：B”行，仍会遮盖题干里残留的答案。
  */
 function extractInlineChoiceAnswer(stem: string, optionCount: number, explicitAnswerText: string): { stem: string; letters: string[] } {
@@ -327,7 +353,17 @@ function extractInlineChoiceAnswer(stem: string, optionCount: number, explicitAn
     }
   }
 
-  // 3) 其次匹配题干中段括号（如 “在（ B ）中……”），要求无歧义或与显式答案完全一致
+  // 3) 匹配题干句首括号答案（复习资料常见：“（B）下列关于……的说法正确的是”）
+  const startMatch = stem.match(RE_START_CHOICE_PAREN);
+  if (startMatch) {
+    const letters = parseChoiceLetters(startMatch[1]);
+    const rest = stem.slice(startMatch[0].length);
+    if (isValid(letters) && rest.length >= 4) {
+      return { stem: rest, letters };
+    }
+  }
+
+  // 4) 其次匹配题干中段括号（如 “在（ B ）中……”），要求无歧义或与显式答案完全一致
   const matches = Array.from(stem.matchAll(RE_ANY_CHOICE_PAREN)).filter((m) => {
     const idx = m.index ?? 0;
     const prefix = stem.slice(0, idx);
@@ -352,11 +388,19 @@ function extractInlineChoiceAnswer(stem: string, optionCount: number, explicitAn
 
 function extractInlineJudgeAnswer(stem: string): { stem: string; answer: 'true' | 'false' | null } {
   const m = stem.match(RE_END_JUDGE_PAREN);
-  if (!m || m.index === undefined) return { stem, answer: null };
-  const val = m[1];
-  const answer = JUDGE_TRUE.test(val) ? 'true' : JUDGE_FALSE.test(val) ? 'false' : null;
-  if (!answer) return { stem, answer: null };
-  return { stem: `${stem.slice(0, m.index)}（　）${m[2] ?? ''}`, answer };
+  if (m && m.index !== undefined) {
+    const val = m[1];
+    const answer = JUDGE_TRUE.test(val) ? 'true' : JUDGE_FALSE.test(val) ? 'false' : null;
+    if (answer) return { stem: `${stem.slice(0, m.index)}（　）${m[2] ?? ''}`, answer };
+  }
+  const sm = stem.match(RE_START_JUDGE_PAREN);
+  if (sm) {
+    const val = sm[1];
+    const answer = JUDGE_TRUE.test(val) ? 'true' : JUDGE_FALSE.test(val) ? 'false' : null;
+    const rest = stem.slice(sm[0].length);
+    if (answer && rest.length >= 4) return { stem: rest, answer };
+  }
+  return { stem, answer: null };
 }
 
 function finalize(d: Draft): ParsedQuestion {
@@ -426,7 +470,7 @@ function finalize(d: Draft): ParsedQuestion {
         .split(/[；;\n]/)
         .map((s) => s.trim())
         .filter(Boolean);
-      const blanks = countBlanks(stem);
+      const blanks = countBlanks(stem) || (stem.match(/[（(]\s*[)）]/g)?.length ?? 0);
       if (answer.length === 0) warnings.push('未识别到填空答案');
       else if (blanks > 0 && blanks !== answer.length)
         warnings.push(`题干有 ${blanks} 个空，但答案有 ${answer.length} 项`);
@@ -538,9 +582,9 @@ export function parseDetachedAnswers(text: string): Map<number, DetachedAnswerEn
       continue;
     }
 
-    // 1) 区间格式：1-5 ABCDA  6-10 B D C A B
-    const rangeMatches = Array.from(line.matchAll(/(\d{1,4})\s*[-~～—–]\s*(\d{1,4})\s*[:：.、]?\s*([A-HＡ-Ｈ√×对错TFtf\s]+)/g));
-    if (rangeMatches.length > 0 && line.replace(/(\d{1,4})\s*[-~～—–]\s*(\d{1,4})\s*[:：.、]?\s*[A-HＡ-Ｈ√×对错TFtf\s]+/g, '').trim() === '') {
+    // 1) 区间格式：1-5 ABCDA  6-10 b d c a b
+    const rangeMatches = Array.from(line.matchAll(/(\d{1,4})\s*[-~～—–]\s*(\d{1,4})\s*[:：.、]?\s*([A-Ha-hＡ-Ｈａ-ｈ√×对错TFtf\s]+)/g));
+    if (rangeMatches.length > 0 && line.replace(/(\d{1,4})\s*[-~～—–]\s*(\d{1,4})\s*[:：.、]?\s*[A-Ha-hＡ-Ｈａ-ｈ√×对错TFtf\s]+/g, '').trim() === '') {
       for (const m of rangeMatches) {
         const start = parseInt(m[1], 10);
         const end = parseInt(m[2], 10);
@@ -554,8 +598,8 @@ export function parseDetachedAnswers(text: string): Map<number, DetachedAnswerEn
       continue;
     }
 
-    // 2) 同行多个简洁答案：1.A 2.BC 3.对 4.D
-    const multiInline = Array.from(line.matchAll(/(?:^|\s)(\d{1,4})\s*[.、．)）:：]\s*([A-HＡ-Ｈ]{1,8}|对|错|正确|错误|√|×)(?=\s|$)/g));
+    // 2) 同行多个简洁答案：1.A 2.bc 3.对 4.D
+    const multiInline = Array.from(line.matchAll(/(?:^|\s)(\d{1,4})\s*[.、．)）:：]\s*([A-Ha-hＡ-Ｈａ-ｈ]{1,8}|对|错|正确|错误|√|×)(?=\s|$)/g));
     if (multiInline.length >= 2) {
       for (const m of multiInline) setEntry(parseInt(m[1], 10), m[2]);
       curNum = null;
@@ -563,8 +607,8 @@ export function parseDetachedAnswers(text: string): Map<number, DetachedAnswerEn
       continue;
     }
 
-    // 3) “题号 答案”空格分隔：1 B / 2 对
-    const spaceForm = line.match(/^(\d{1,4})\s+([A-HＡ-Ｈ]{1,8}|对|错|正确|错误|√|×)$/);
+    // 3) “题号 答案”空格分隔：1 B / 2 对 / 3 ac
+    const spaceForm = line.match(/^(\d{1,4})\s+([A-Ha-hＡ-Ｈａ-ｈ]{1,8}|对|错|正确|错误|√|×)$/);
     if (spaceForm) {
       curNum = parseInt(spaceForm[1], 10);
       inAnalysis = false;
@@ -572,12 +616,12 @@ export function parseDetachedAnswers(text: string): Map<number, DetachedAnswerEn
       continue;
     }
 
-    // 4) 逐题带答案与解析：1. B 解析：… / 1.【答案】B【解析】… / 1、B
-    const qm = line.match(/^(\d{1,4})\s*[.、．)）:：]\s*(.*)$/);
+    // 4) 逐题带答案与解析：1. B 解析：… / 1.【答案】B【解析】… / 第1题 B / 【1】B / (1) B
+    const qm = line.match(/^(?:第\s*(\d{1,4})\s*题\s*[.、．:：)）]?|[【\[（(]\s*(\d{1,4})\s*[】\])）]\s*[.、．:：]?|(\d{1,4})\s*[.、．)）:：])\s*(.*)$/);
     if (qm) {
-      curNum = parseInt(qm[1], 10);
+      curNum = parseInt(qm[1] ?? qm[2] ?? qm[3], 10);
       inAnalysis = false;
-      applyDetachedLine(curNum, qm[2]);
+      applyDetachedLine(curNum, qm[4]);
       continue;
     }
 
@@ -750,7 +794,7 @@ export function parseQuestionText(text: string): ParseOutput {
     const sub = line.match(RE_SUB);
     const topIsMaterial = top !== null && ((top as Draft).explicitType === 'material' || (top as Draft).children.length > 0);
     if (sub && top && topIsMaterial) {
-      const child = startQuestion(sub[2], lineNo, true, parseInt(sub[1], 10));
+      const child = startQuestion(sub[2], lineNo, true, parseInt(TO_ASCII_DIGITS(sub[1]), 10));
       (top as Draft).children.push(child);
       cur = child;
       continue;
@@ -759,7 +803,7 @@ export function parseQuestionText(text: string): ParseOutput {
     const q = line.match(RE_QUESTION);
     if (q) {
       flushTop();
-      const qNum = parseInt(q[1] ?? q[2] ?? q[3], 10);
+      const qNum = parseInt(TO_ASCII_DIGITS(q[1] ?? q[2] ?? q[3]), 10);
       top = startQuestion(q[4], lineNo, false, qNum);
       cur = top;
       continue;
@@ -787,13 +831,15 @@ export function parseQuestionText(text: string): ParseOutput {
 
     const o = line.match(RE_OPTION);
     if (o && (section === 'stem' || section === 'option')) {
+      const leadRawLetter = o[1] ?? o[2];
+      const leadIsLower = IS_LOWER_ASCII_OR_FW(leadRawLetter);
       // 题干行末尾若粘了首个选项（“…（）    A. 自由是绝对的”），在遇到 B 选项时回切出来，
       // 否则整段会并入题干、后续选项整体前移一位
-      if (section === 'stem' && (cur as Draft).options.length === 0 && FULLWIDTH_LETTER(o[1]) === 'B') {
+      if (section === 'stem' && (cur as Draft).options.length === 0 && FULLWIDTH_LETTER(leadRawLetter) === 'B') {
         const st = cur as Draft;
         const lastIdx = st.stem.length - 1;
         const last = lastIdx >= 0 ? st.stem[lastIdx] : '';
-        const tail = last.match(/^(.*\S)(?:\s+|(?<=[)）？?。！!\]】]))[AＡ]\s*[.、．:：]\s*(\S.*)$/);
+        const tail = last.match(/^(.*\S)(?:\s+|(?<=[)）？?。！!\]】]))[AＡaａ]\s*[.、．:：]\s*(\S.*)$/);
         if (tail) {
           st.stem[lastIdx] = tail[1].trimEnd();
           st.options.push(tail[2].trim());
@@ -804,17 +850,21 @@ export function parseQuestionText(text: string): ParseOutput {
       // （例： “C. 分析：下列数据” 不能把选项 C 截断成解析字段）
       const candidate = findNextFieldMarker(line, 1);
       const fieldMark = candidate && candidate.field === 'answer' ? candidate : null;
+      const splitRe = leadIsLower ? RE_OPTION_SPLIT_LOWER : RE_OPTION_SPLIT_UPPER;
       const parts = (fieldMark ? line.slice(0, fieldMark.start) : line)
         .trim()
-        .split(RE_OPTION_SPLIT)
+        .split(splitRe)
         .filter((p) => p.trim() !== '');
-      // 只接收字母严格递增的段落，避免把选项正文里出现的“B.”当成新选项
+      // 只接收字母严格递增且大小写与行首一致的段落，避免把选项正文里的“e.g.”/“B.”误切为新选项
       let lastLetter = -1;
       for (const part of parts) {
         const pm = part.match(RE_OPTION);
-        const letter = pm ? FULLWIDTH_LETTER(pm[1]).charCodeAt(0) - 65 : -1;
-        if (pm && letter > lastLetter) {
-          (cur as Draft).options.push(pm[2].trim());
+        const rawLetter = pm ? (pm[1] ?? pm[2]) : '';
+        const letter = pm ? FULLWIDTH_LETTER(rawLetter).charCodeAt(0) - 65 : -1;
+        const caseMatch = pm ? IS_LOWER_ASCII_OR_FW(rawLetter) === leadIsLower : false;
+        const stepValid = leadIsLower ? (lastLetter === -1 || letter === lastLetter + 1) : letter > lastLetter;
+        if (pm && caseMatch && stepValid) {
+          (cur as Draft).options.push(pm[3].trim());
           lastLetter = letter;
         } else if ((cur as Draft).options.length) {
           const opts = (cur as Draft).options;
@@ -829,6 +879,17 @@ export function parseQuestionText(text: string): ParseOutput {
         }
       }
       continue;
+    }
+
+    // 题干续行末尾若带内联“答案：X”，同样切分写入
+    if (section === 'stem') {
+      const inlineAns = findNextFieldMarker(line, 1);
+      if (inlineAns && inlineAns.field === 'answer') {
+        const head = line.slice(0, inlineAns.start).trim();
+        if (head) cur.stem.push(head);
+        for (const seg of splitFromMarker(line, inlineAns)) writeField(cur, seg);
+        continue;
+      }
     }
 
     appendLine(cur, section, line);
