@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeftRight, BookOpen, CircleAlert, FileUp, Library, Loader2, Moon, RefreshCw, Search, Settings, Star, Sun } from 'lucide-react';
+import { ArrowLeftRight, CircleAlert, FileUp, Library, Loader2, Moon, RefreshCw, Search, Settings, Star, Sun } from 'lucide-react';
 import { useUI, type Route } from './store/ui';
 import { db } from './db/schema';
 import { applySwUpdate, subscribeSwUpdate } from './pwa';
@@ -64,9 +64,7 @@ function DesktopRail({ isDark, onOpenSearch }: { isDark: boolean; onOpenSearch: 
   return (
     <aside className="no-print hidden w-56 shrink-0 flex-col border-r border-line/80 bg-bg md:flex">
       <div className="flex items-center gap-2.5 px-4 py-4">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
-          <BookOpen size={16} />
-        </div>
+        <img src="./icon.svg" alt="刷题工作台" className="h-8 w-8 rounded-lg ring-1 ring-line/80" />
         <div>
           <div className="text-sm font-bold tracking-tight">刷题工作台</div>
           <div className="text-[11px] text-muted">Quiz Studio</div>

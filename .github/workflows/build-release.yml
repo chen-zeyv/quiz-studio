@@ -79,6 +79,7 @@ jobs:
           mkdir -p assets
           convert -background none -density 384 public/icon.svg -resize 1024x1024 assets/icon-only.png || true
           cp assets/icon-only.png assets/icon-foreground.png || true
+          convert -size 1024x1024 xc:#ffffff assets/icon-background.png || true
           npx --yes @capacitor/assets generate --android || true
           npx cap sync android
           cat android/capacitor.settings.gradle

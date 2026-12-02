@@ -1,13 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3b5bdb" />
-      <stop offset="100%" stop-color="#5c7cfa" />
-    </linearGradient>
+    <clipPath id="squircle">
+      <rect width="512" height="512" rx="112" />
+    </clipPath>
+    <pattern id="diagGrid" width="72" height="72" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <path d="M 72 0 L 0 0 0 72" fill="none" stroke="#e6edf5" stroke-width="3" />
+    </pattern>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <g fill="none" stroke="#ffffff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M256 172c-26-22-66-32-116-32v192c50 0 90 10 116 32 26-22 66-32 116-32V140c-50 0-90 10-116 32z" />
-    <path d="M256 172v192" />
+
+  <g clip-path="url(#squircle)">
+    <rect width="512" height="512" fill="#ffffff" />
+    <rect width="512" height="512" fill="url(#diagGrid)" opacity="0.65" />
+
+    <!-- 经典极简对称几何徽标（+45° 旋转） -->
+    <g transform="rotate(45 256 256)" fill="#4db3ff">
+      <!-- 上半部分（旋转后朝向右上） -->
+      <rect x="128" y="192" width="256" height="44" rx="5" />
+      <rect x="234" y="114" width="44" height="86" rx="5" />
+      <!-- 下半部分（旋转后朝向左下） -->
+      <rect x="128" y="276" width="256" height="44" rx="5" />
+      <rect x="234" y="312" width="44" height="86" rx="5" />
+    </g>
   </g>
 </svg>
