@@ -41,9 +41,11 @@ export interface ParseOutput {
 const RE_HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
 const RE_SECTION_HEADER = /^\s*[一二三四五六七八九十]+[、.．]\s*(.+)$/;
 const RE_DETACHED_ANSWER_HEADER = /^\s*(?:#{1,6}\s*)?[【\[=—\-*]*\s*(参考答案(?:与解析|及解析)?|答案(?:与解析|及解析|汇总|速查)|标准答案(?:与解析|及解析)?)\s*[】\]=—\-*:：]*\s*$/;
-const RE_QUESTION = /^\s*(\d{1,4})\s*[.、．)）]\s*(?!\d)(.*)$/;
+/** 匹配常见题号：1. / 1、 / 1） / 1： / 第1题 / 【1】 / [1] */ 
+const RE_QUESTION = /^\s*(?:第\s*(\d{1,4})\s*题\s*[.、．:：)）]?|[【\[]\s*(\d{1,4})\s*[】\]]\s*[.、．:：]?|(\d{1,4})\s*[.、．)）:：])\s*(?!\d)(.*)$/;
 const RE_SUB = /^\s*[（(]\s*(\d{1,3})\s*[)）]\s*(.*)$/;
-const RE_OPTION = /^\s*[（(]?([A-HＡ-Ｈ])\s*(?:[)）]\s*[.、．:：]?|[.、．:：])\s*(.*)$/;
+/** 匹配常见选项：A. / A、 / (A) / A：，以及“A 中文或数字内容”无标点空格写法 */
+const RE_OPTION = /^\s*[（(]?([A-HＡ-Ｈ])(?:\s*(?:[)）]\s*[.、．:：]?|[.、．:：])\s*|\s+(?=[\u4e00-\u9fa5\d“"‘'（(]))(.*)$/;
 /** 选项切分点：字母标记前可有空白也可无（“具体D.”这类连写），由后续字母递增校验兜底 */
 const RE_OPTION_SPLIT = /\s*(?=[（(]?[A-HＡ-Ｈ]\s*(?:[)）]|[.、．:：]))/;
 const RE_TYPE_TAG = /^\s*[【\[](单选题?|多选题?|不定项(?:选择题?)?|判断题?|填空题?|简答题?|论述题?|主观题?|问答题?|材料题?|材料|案例分析题?)[】\]]\s*/;
@@ -289,21 +291,22 @@ function parseChoiceLetters(raw: string): string[] {
   return Array.from(new Set(letters.split(''))).sort();
 }
 
-const RE_END_CHOICE_PAREN = /[（(]\s*([A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*)\s*[)）](\s*[。？?！!：:．.]?\s*)$/;
-const RE_ANY_CHOICE_PAREN = /[（(]\s*([A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*)\s*[)）]/g;
+const RE_END_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】](\s*[。？?！!：:．.]?\s*)$/;
+const RE_END_CHOICE_AFTER_EMPTY_PAREN = /([（(]\s*[)）])\s*([A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*)(\s*[。？?！!：:．.]?\s*)$/;
+const RE_ANY_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】]/g;
 const RE_CHOICE_PAREN_FALSE_PREFIX = /(?:图|表|式|第|选项|维生素|附录|方案)\s*$/;
-const RE_END_JUDGE_PAREN = /[（(]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）](\s*[。？?！!．.]?\s*)$/;
+const RE_END_JUDGE_PAREN = /[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）\]】](\s*[。？?！!．.]?\s*)$/;
 
 /**
- * 识别并遮盖题干括号里自带的答案（如 “……说明（B）”、“……的是（ABC）。”、“……。（√）”）：
+ * 识别并遮盖题干括号里自带的答案（如 “……说明（B）”、“……说明（b）”、“……说明[B]”、“……说明（）B”、“……的是（ABC）。”）：
  * - 选择题：仅当括号内字母全部落在当前选项范围内才提取，并替换为 “（　）” 防泄题；
- * - 若同时存在独立的“答案：B”行，仍会遮盖题干里残留的“（B）”。
+ * - 若同时存在独立的“答案：B”行，仍会遮盖题干里残留的答案。
  */
 function extractInlineChoiceAnswer(stem: string, optionCount: number, explicitAnswerText: string): { stem: string; letters: string[] } {
   const isValid = (letters: string[]) => letters.length > 0 && letters.every((l) => l.charCodeAt(0) - 65 < optionCount);
   const explicitLetters = parseChoiceLetters(explicitAnswerText);
 
-  // 1) 优先匹配题干末尾括号（最常见：“……说明（B）”、“……的是（ABC）。”）
+  // 1) 优先匹配题干末尾括号（含圆括号/方括号/大小写/全角：“……说明（B）”、“……说明[b]”）
   const endMatch = stem.match(RE_END_CHOICE_PAREN);
   if (endMatch && endMatch.index !== undefined) {
     const letters = parseChoiceLetters(endMatch[1]);
@@ -314,7 +317,17 @@ function extractInlineChoiceAnswer(stem: string, optionCount: number, explicitAn
     }
   }
 
-  // 2) 其次匹配题干中段括号（如 “在（ B ）中……”），要求无歧义或与显式答案完全一致
+  // 2) 匹配空括号外紧跟答案字母（如 “……说明（）B”、“……说明( ) AC。”）
+  const afterEmpty = stem.match(RE_END_CHOICE_AFTER_EMPTY_PAREN);
+  if (afterEmpty && afterEmpty.index !== undefined) {
+    const letters = parseChoiceLetters(afterEmpty[2]);
+    if (isValid(letters)) {
+      const prefix = stem.slice(0, afterEmpty.index);
+      return { stem: `${prefix}（　）${afterEmpty[3] ?? ''}`, letters };
+    }
+  }
+
+  // 3) 其次匹配题干中段括号（如 “在（ B ）中……”），要求无歧义或与显式答案完全一致
   const matches = Array.from(stem.matchAll(RE_ANY_CHOICE_PAREN)).filter((m) => {
     const idx = m.index ?? 0;
     const prefix = stem.slice(0, idx);
@@ -677,8 +690,16 @@ export function parseQuestionText(text: string): ParseOutput {
       for (const seg of segments) writeField(d, seg);
       section = segments[segments.length - 1].field;
     } else {
-      if (rest.trim()) d.stem.push(rest);
-      section = 'stem';
+      const inlineAns = findNextFieldMarker(rest, 1);
+      if (inlineAns && inlineAns.field === 'answer') {
+        const head = rest.slice(0, inlineAns.start).trim();
+        if (head) d.stem.push(head);
+        for (const seg of splitFromMarker(rest, inlineAns)) writeField(d, seg);
+        section = 'stem';
+      } else {
+        if (rest.trim()) d.stem.push(rest);
+        section = 'stem';
+      }
     }
     return d;
   };
@@ -738,7 +759,8 @@ export function parseQuestionText(text: string): ParseOutput {
     const q = line.match(RE_QUESTION);
     if (q) {
       flushTop();
-      top = startQuestion(q[2], lineNo, false, parseInt(q[1], 10));
+      const qNum = parseInt(q[1] ?? q[2] ?? q[3], 10);
+      top = startQuestion(q[4], lineNo, false, qNum);
       cur = top;
       continue;
     }
@@ -771,7 +793,7 @@ export function parseQuestionText(text: string): ParseOutput {
         const st = cur as Draft;
         const lastIdx = st.stem.length - 1;
         const last = lastIdx >= 0 ? st.stem[lastIdx] : '';
-        const tail = last.match(/^(.*\S)\s+[AＡ]\s*[.、．:：]\s*(\S.*)$/);
+        const tail = last.match(/^(.*\S)(?:\s+|(?<=[)）？?。！!\]】]))[AＡ]\s*[.、．:：]\s*(\S.*)$/);
         if (tail) {
           st.stem[lastIdx] = tail[1].trimEnd();
           st.options.push(tail[2].trim());

@@ -29,7 +29,13 @@ function pick(row: Record<string, unknown>, ...keys: string[]): string {
   return '';
 }
 
-export function rowsToParsed(rows: Record<string, unknown>[]): ParsedQuestion[] {
+/** 去掉 Excel 选项列里多余的“A. / A、 / (A)”重复前缀（避免渲染成 A. A. 内容） */
+function stripOptionPrefix(text: string, letter: string): string {
+  const re = new RegExp(`^\\s*[（(]?[${letter}${letter.toLowerCase()}]\\s*(?:[)）]\\s*[.、．:：]?|[.、．:：])\\s*`);
+  return text.replace(re, '').trim();
+}
+
+export function rowsToParsed(rows: Record<string, unknown>[], fallbackChapter?: string): ParsedQuestion[] {
   const out: ParsedQuestion[] = [];
   rows.forEach((raw, i) => {
     // 统一去掉表头空白
@@ -37,20 +43,29 @@ export function rowsToParsed(rows: Record<string, unknown>[]): ParsedQuestion[] 
     for (const [k, v] of Object.entries(raw)) row[k.trim()] = v;
     const stem = pick(row, '题干', '题目', '问题', 'stem', 'question');
     if (!stem) return;
-    const options = OPTION_KEYS.map((L) => pick(row, `选项${L}`, L, L.toLowerCase(), `option${L}`));
+    const options = OPTION_KEYS.map((L) => {
+      const val = pick(row, `选项${L}`, L, L.toLowerCase(), `option${L}`);
+      return val ? stripOptionPrefix(val, L) : '';
+    });
+    const chapRaw = pick(row, '章节', 'chapter');
+    const chapterPath = chapRaw
+      ? chapRaw
+          .split(/[/>＞／]/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : fallbackChapter
+        ? [fallbackChapter]
+        : [];
     out.push(
       parsedFromFields({
-        type: pick(row, '题型', '类型', 'type'),
+        type: pick(row, '题型', '类型', 'type') || (fallbackChapter && /单选|多选|判断|填空|简答/.test(fallbackChapter) ? fallbackChapter : ''),
         stem,
         options,
-        answer: pick(row, '答案', '正确答案', 'answer'),
+        answer: pick(row, '答案', '正确答案', '参考答案', 'answer'),
         analysis: pick(row, '解析', '答案解析', '试题解析', '题目解析', '分析', '详解', 'analysis'),
         tags: pick(row, '标签', '知识点', 'tags'),
         difficulty: pick(row, '难度', 'difficulty'),
-        chapterPath: pick(row, '章节', 'chapter')
-          .split(/[/>＞／]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
+        chapterPath,
         line: i + 2, // 第 1 行是表头
       }),
     );
@@ -64,10 +79,17 @@ export async function parseSpreadsheet(file: File): Promise<ParsedQuestion[]> {
   const wb = isCsv
     ? XLSX.read(new TextDecoder(detectCsvEncoding(buf)).decode(buf), { type: 'string' })
     : XLSX.read(buf, { type: 'array' });
-  const sheet = wb.Sheets[wb.SheetNames[0]];
-  if (!sheet) return [];
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
-  return rowsToParsed(rows);
+  const all: ParsedQuestion[] = [];
+  const multiSheet = wb.SheetNames.length > 1;
+  for (const name of wb.SheetNames) {
+    const sheet = wb.Sheets[name];
+    if (!sheet) continue;
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
+    if (!rows.length) continue;
+    const fallback = multiSheet && !/^Sheet\d+$/i.test(name.trim()) ? name.trim() : undefined;
+    all.push(...rowsToParsed(rows, fallback));
+  }
+  return all;
 }
 
 /** Excel 另存的 CSV 常是 GBK，简单探测：UTF-8 解码失败则用 GBK */

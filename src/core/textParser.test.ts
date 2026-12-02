@@ -336,6 +336,39 @@ describe('解析字段提取（同行多字段 / 别名 / 裸标签）', () => {
       expect(items[1]).toMatchObject({ type: 'judge', stem: '实践是检验真理的唯一标准。（　）', answer: ['true'] });
       expect(items[2]).toMatchObject({ type: 'single', stem: '如图(A)所示，该电路中电流方向为（ ）', answer: ['1'] });
     });
+
+    it('支持小写(b)、方括号[B]、空括号外（）B、多样题号与无标点选项', () => {
+      const { items, warnings } = parseQuestionText(
+        `第1题 题干说明（b）A. 甲
+B. 乙
+C. 丙
+【2】 题干说明[AC]
+A 选项一
+B 选项二
+C 选项三
+3：题干说明（）B。
+A. 甲
+B. 乙
+4. 题干说明（ ） 答案：A
+A. 甲
+B. 乙`,
+      );
+      expect(warnings).toEqual([]);
+      expect(items).toHaveLength(4);
+      expect(items[0]).toMatchObject({ num: 1, type: 'single', stem: '题干说明（　）', options: ['甲', '乙', '丙'], answer: ['1'] });
+      expect(items[1]).toMatchObject({ num: 2, type: 'multiple', stem: '题干说明（　）', options: ['选项一', '选项二', '选项三'], answer: ['0', '2'] });
+      expect(items[2]).toMatchObject({ num: 3, type: 'single', stem: '题干说明（　）。', answer: ['1'] });
+      expect(items[3]).toMatchObject({ num: 4, type: 'single', stem: '题干说明（ ）', answer: ['0'] });
+    });
+
+    it('Excel 导入自动去掉选项单元格内多余的 A. / B、 前缀', () => {
+      const [p] = rowsToParsed([
+        { 题型: '单选', 题干: '测试（B）', 选项A: 'A. 第一项', 选项B: 'B、第二项', 选项C: '(C) 第三项', 答案: 'B' },
+      ]);
+      expect(p.stem).toBe('测试（　）');
+      expect(p.options).toEqual(['第一项', '第二项', '第三项']);
+      expect(p.answer).toEqual(['1']);
+    });
   });
 });
 

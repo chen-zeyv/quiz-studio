@@ -163,7 +163,16 @@ export async function extractPdf(file: File): Promise<ExtractedDocument> {
             prevEnd = seg.x + seg.w;
           }
           const trimmed = line.trim();
-          if (trimmed) lines.push(trimmed);
+          if (!trimmed) continue;
+          // 过滤 PDF 页眉/页脚常见的独立页码行（如 "- 2 -", "第 3 页", "3 / 20"），防止跨页题目被页码打断
+          if (
+            /^[-—–·•\s]*\d{1,4}[-—–·•\s]*$/.test(trimmed) ||
+            /^第\s*\d{1,4}\s*页(?:\s*[/／共]\s*\d{1,4}\s*页?)?$/.test(trimmed) ||
+            /^\d{1,4}\s*[/／]\s*\d{1,4}$/.test(trimmed)
+          ) {
+            continue;
+          }
+          lines.push(trimmed);
         }
 
         const pageText = lines.join('\n');
