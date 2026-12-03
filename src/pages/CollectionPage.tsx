@@ -23,9 +23,11 @@ function InlineNoteEditor({ questionId, bankId, note }: { questionId: string; ba
   textRef.current = text;
 
   useEffect(() => {
-    setText(note);
-    savedRef.current = note;
-    setSaveState('idle');
+    if (note !== savedRef.current) {
+      setText(note);
+      savedRef.current = note;
+      setSaveState('idle');
+    }
   }, [note]);
 
   useEffect(() => {

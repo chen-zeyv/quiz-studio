@@ -40,7 +40,7 @@ function useCountUp(target: number, duration = 480, immediate = false) {
 
 export function ResultPage({ sessionId }: { sessionId: string }) {
   const { navigate, prefs } = useUI();
-  const s = useLiveQuery(() => db.sessions.get(sessionId), [sessionId]);
+  const s = useLiveQuery(async () => (await db.sessions.get(sessionId)) ?? null, [sessionId]);
   const [rules, setRules] = useState<GradingRules>(DEFAULT_GRADING);
   const [filter, setFilter] = useState<Filter>('all');
   const [typeFilter, setTypeFilter] = useState<QuestionType | ''>('');
@@ -72,8 +72,8 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
   const targetScore = s && computed ? (s.kind === 'exam' ? computed.result.score : computed.result.correctCount) : 0;
   const displayScore = useCountUp(targetScore, 480, !!prefs.reduceMotion);
 
-  if (s === undefined || !qmap || !computed) return <div className="p-8 text-sm text-muted">加载中…</div>;
   if (s === null) return <EmptyState title="记录不存在" action={<Button onClick={() => navigate({ name: 'home' })}>返回</Button>} />;
+  if (s === undefined || !qmap || !computed) return <div className="p-8 text-sm text-muted">加载中…</div>;
 
   const { result, per } = computed;
   const isExam = s.kind === 'exam';
