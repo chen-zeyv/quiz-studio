@@ -24,32 +24,52 @@ export interface PracticeFilter {
   limit: number;
 }
 
-/** 章节树 DFS 序，用于顺序刷题 */
+/** 章节树 DFS 序，用于顺序刷题（带防环保护，避免异常数据导致无限递归） */
 export function chapterOrderIndex(chapters: Chapter[]): Map<string, number> {
   const byParent = new Map<string | null, Chapter[]>();
-  for (const c of chapters) byParent.set(c.parentId, [...(byParent.get(c.parentId) ?? []), c]);
+  const idSet = new Set(chapters.map((c) => c.id));
+  for (const c of chapters) {
+    const pid = c.parentId && idSet.has(c.parentId) ? c.parentId : null;
+    byParent.set(pid, [...(byParent.get(pid) ?? []), c]);
+  }
   const idx = new Map<string, number>();
   let n = 0;
   const walk = (pid: string | null) => {
     for (const c of (byParent.get(pid) ?? []).sort((a, b) => a.order - b.order)) {
+      if (idx.has(c.id)) continue;
       idx.set(c.id, n++);
       walk(c.id);
     }
   };
   walk(null);
+  for (const c of chapters) {
+    if (!idx.has(c.id)) {
+      idx.set(c.id, n++);
+      walk(c.id);
+    }
+  }
   return idx;
 }
 
-/** 构造章节树（UI 使用） */
+/** 构造章节树（UI 使用，带防环保护，防止异常环形 parentId 导致章节消失或栈溢出） */
 export interface ChapterNode extends Chapter {
   children: ChapterNode[];
 }
 export function buildChapterTree(chapters: Chapter[]): ChapterNode[] {
   const map = new Map<string, ChapterNode>();
   chapters.forEach((c) => map.set(c.id, { ...c, children: [] }));
+  const createsCycle = (childId: string, parentId: string): boolean => {
+    let cur: string | null | undefined = parentId;
+    let guard = 0;
+    while (cur && guard++ <= chapters.length) {
+      if (cur === childId) return true;
+      cur = map.get(cur)?.parentId;
+    }
+    return false;
+  };
   const roots: ChapterNode[] = [];
   for (const node of map.values()) {
-    const parent = node.parentId ? map.get(node.parentId) : undefined;
+    const parent = node.parentId && !createsCycle(node.id, node.parentId) ? map.get(node.parentId) : undefined;
     if (parent) parent.children.push(node);
     else roots.push(node);
   }

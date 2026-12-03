@@ -182,8 +182,14 @@ export async function moveChapter(id: string, delta: -1 | 1) {
 
 export function descendantChapterIds(all: Chapter[], rootId: string): string[] {
   const out = [rootId];
+  const seen = new Set<string>([rootId]);
   for (let i = 0; i < out.length; i++) {
-    for (const c of all) if (c.parentId === out[i]) out.push(c.id);
+    for (const c of all) {
+      if (c.parentId === out[i] && !seen.has(c.id)) {
+        seen.add(c.id);
+        out.push(c.id);
+      }
+    }
   }
   return out;
 }

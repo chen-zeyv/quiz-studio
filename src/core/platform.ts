@@ -44,10 +44,13 @@ export function getPlatform(): PlatformInfo {
   const isAndroid = capPlatform === 'android' || /Android/i.test(ua);
   const isMac = !isAndroid && /Mac|iPhone|iPad/i.test(plat || ua);
   const isWindows = !isAndroid && /Win/i.test(plat || ua);
-  const isTouch =
-    isAndroid ||
-    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
-    navigator.maxTouchPoints > 0;
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const hasMatchMedia = typeof window.matchMedia === 'function';
+  const coarseOnly = hasMatchMedia
+    ? window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(pointer: fine)').matches
+    : navigator.maxTouchPoints > 0;
+  // 避免带触控屏的 Windows 笔记本（同时具备 fine 指针与 maxTouchPoints > 0）被误判为纯触屏移动端
+  const isTouch = isAndroid || isIOS || coarseOnly;
 
   let kind: PlatformKind = 'web';
   if (isAndroid) kind = 'android';

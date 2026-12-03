@@ -199,4 +199,12 @@ describe('analysis 常量与编辑器模板工具', () => {
     expect(m.get('量变质变规律')?.accuracy).toBeCloseTo(0.75);
     expect(m.get('意识的本质')?.accuracy).toBeNull();
   });
+
+  it('recognizes colon aliases 记忆口诀： and 易错： consistently with bracket markers', () => {
+    const parsed = parseAnalysisSections('记忆口诀：先看主语再看谓语\n易错：容易混淆状语');
+    expect(parsed.sections).toEqual([
+      { kind: 'mnemonic', title: '记忆口诀', text: '先看主语再看谓语' },
+      { kind: 'pitfall', title: '易错点', text: '容易混淆状语' },
+    ]);
+  });
 });

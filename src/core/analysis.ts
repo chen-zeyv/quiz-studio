@@ -55,12 +55,14 @@ const BRACKET_MARKERS: { token: string; kind: AnalysisSectionKind }[] = [
 ];
 
 /** 冒号标记：只允许出现在行首（可带行首缩进），避免正文中的“考点：”被切开 */
-const COLON_MARKER = /^[ \t\u3000]*(考点|口诀|易错点|举一反三)[ \t\u3000]*[：:]/;
+const COLON_MARKER = /^[ \t\u3000]*(考点|记忆口诀|口诀|易错点|易错|举一反三)[ \t\u3000]*[：:]/;
 
 const COLON_KIND: Record<string, AnalysisSectionKind> = {
   考点: 'term',
+  记忆口诀: 'mnemonic',
   口诀: 'mnemonic',
   易错点: 'pitfall',
+  易错: 'pitfall',
   举一反三: 'extend',
 };
 

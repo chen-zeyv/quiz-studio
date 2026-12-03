@@ -1,7 +1,7 @@
 import mammoth from 'mammoth';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { stageMedia } from '../db/repo';
+import { clearStagedMedia, stageMedia } from '../db/repo';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -93,27 +93,32 @@ export async function extractDocx(file: File): Promise<ExtractedDocument> {
   const stagedMediaHashes: string[] = [];
   let imageCount = 0;
 
-  const result = await mammoth.convertToHtml(
-    { arrayBuffer: buf },
-    {
-      convertImage: mammoth.images.imgElement(async (image) => {
-        try {
-          const imgBuf = await image.readAsArrayBuffer();
-          const blob = new Blob([imgBuf], { type: image.contentType || 'image/png' });
-          const hash = await stageMedia(blob);
-          stagedMediaHashes.push(hash);
-          imageCount++;
-          return { src: `media:${hash}` };
-        } catch {
-          return { src: '' };
-        }
-      }),
-    },
-  );
+  try {
+    const result = await mammoth.convertToHtml(
+      { arrayBuffer: buf },
+      {
+        convertImage: mammoth.images.imgElement(async (image) => {
+          try {
+            const imgBuf = await image.readAsArrayBuffer();
+            const blob = new Blob([imgBuf], { type: image.contentType || 'image/png' });
+            const hash = await stageMedia(blob);
+            stagedMediaHashes.push(hash);
+            imageCount++;
+            return { src: `media:${hash}` };
+          } catch {
+            return { src: '' };
+          }
+        }),
+      },
+    );
 
-  const text = htmlToMarkdownLines(result.value);
-  if (!text) warnings.push('未从 Word 文档中提取到正文内容（请确认文件未加密且不是纯截图文档）');
-  return { text, warnings, imageCount, stagedMediaHashes };
+    const text = htmlToMarkdownLines(result.value);
+    if (!text) warnings.push('未从 Word 文档中提取到正文内容（请确认文件未加密且不是纯截图文档）');
+    return { text, warnings, imageCount, stagedMediaHashes };
+  } catch (e) {
+    if (stagedMediaHashes.length) clearStagedMedia(stagedMediaHashes);
+    throw e;
+  }
 }
 
 /** 纯本地解析 PDF (.pdf)：按坐标重建行序，检测扫描件，并确保释放 PDF.js 内存 */

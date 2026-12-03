@@ -4,7 +4,7 @@ import { DEFAULT_GRADING, type Question, type QuestionStat, type Tombstone } fro
 import { shouldLockOrder } from './shuffle';
 import { computeProgressTrend, computeStudyOverview, deriveStats, emptyStat } from './stats';
 import { appendMissing, mergeByUpdatedAt, mergeQuestionStats, mergeTombstones } from './merge';
-import { selectQuestions } from './session';
+import { buildChapterTree, chapterOrderIndex, selectQuestions } from './session';
 import { computeResult } from './result';
 import type { Attempt, Session } from '../db/types';
 
@@ -233,6 +233,18 @@ describe('session selection (due, weak & material grouping)', () => {
     const { result } = computeResult(session, new Map([['q1', q1], ['q2', q2], ['q3', q3]]), DEFAULT_GRADING);
     expect(result.fullScore).toBe(0.6);
     expect(result.score).toBe(0.6);
+  });
+
+  it('handles cyclic chapter parentId graphs safely without stack overflow or dropping chapters', () => {
+    const cyclic = [
+      { id: 'c1', bankId: 'b', parentId: 'c2', name: 'A', order: 0, updatedAt: 1 },
+      { id: 'c2', bankId: 'b', parentId: 'c1', name: 'B', order: 1, updatedAt: 1 },
+      { id: 'c3', bankId: 'b', parentId: null, name: 'C', order: 2, updatedAt: 1 },
+    ];
+    const idx = chapterOrderIndex(cyclic);
+    expect(idx.size).toBe(3);
+    const tree = buildChapterTree(cyclic);
+    expect(tree.length).toBeGreaterThanOrEqual(2);
   });
 });
 

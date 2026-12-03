@@ -138,9 +138,7 @@ export async function importParsed(bankId: string, items: ParsedQuestion[], opts
     }
   }
 
-  if (opts.rootChapterName?.trim()) {
-    rootChapterId = await ensureChapterPath(bankId, [opts.rootChapterName.trim()], cache);
-  }
+  const rootName = opts.rootChapterName?.trim() || '';
 
   for (const p of items) {
     const pChildFps = p.type === 'material' ? p.children.map((c) => questionFingerprint(c.type, c.stem, c.options)) : [];
@@ -154,8 +152,9 @@ export async function importParsed(bankId: string, items: ParsedQuestion[], opts
       }
     }
     const rawPath = opts.dropFirstHeading ? p.chapterPath.slice(1) : p.chapterPath;
-    const fullPath = opts.rootChapterName?.trim() ? [opts.rootChapterName.trim(), ...rawPath] : rawPath;
+    const fullPath = rootName ? [rootName, ...rawPath] : rawPath;
     const chapterId = fullPath.length ? await ensureChapterPath(bankId, fullPath, cache) : (opts.defaultChapterId ?? null);
+    if (rootName && !rootChapterId) rootChapterId = cache.get('/' + rootName) ?? null;
     const qs = toQuestions(p, bankId, chapterId, null, sourceFileId, opts.extraTags ?? [], autoTag, t);
     t += qs.length + 1; // 保持导入顺序 = 顺序刷题顺序
     out.push(...qs);
