@@ -25,11 +25,13 @@ export function Button({
     soft: 'bg-primary-soft text-primary border border-transparent font-medium hover:brightness-97',
   };
   const s = { sm: 'h-8.5 px-3 text-sm gap-1.5', md: 'h-9.5 px-4 text-sm gap-2', lg: 'h-11 px-5 text-base gap-2' }[size];
+  const hasHidden = typeof className === 'string' && /(?:^|\s)hidden(?:\s|$)/.test(className);
   return (
     <button
       type="button"
       className={cx(
-        'inline-flex items-center justify-center rounded-theme font-medium transition-all duration-150 select-none whitespace-nowrap',
+        !hasHidden && 'inline-flex',
+        'items-center justify-center rounded-theme font-medium transition-all duration-150 select-none whitespace-nowrap',
         'active:brightness-95 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-primary',
         v[variant],
         s,
@@ -44,13 +46,15 @@ export function Button({
 }
 
 export function IconButton({ className, title, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { title: string }) {
+  const hasHidden = typeof className === 'string' && /(?:^|\s)hidden(?:\s|$)/.test(className);
   return (
     <button
       type="button"
       title={title}
       aria-label={title}
       className={cx(
-        'inline-flex h-8 w-8 items-center justify-center rounded-theme text-muted hover:bg-surface2 hover:text-fg transition-colors duration-150 active:opacity-75',
+        !hasHidden && 'inline-flex',
+        'h-8 w-8 shrink-0 items-center justify-center rounded-theme text-muted hover:bg-surface2 hover:text-fg transition-colors duration-150 active:opacity-75',
         'disabled:opacity-40 disabled:pointer-events-none',
         className,
       )}
@@ -139,10 +143,12 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
 /** 全局弹窗栈：嵌套弹窗时仅最顶层响应 Esc 与安卓/浏览器返回键，且不会多退一级页面 */
 interface ModalEntry {
   id: symbol;
+  token: string;
   onClose: () => void;
   hasHistory: boolean;
 }
 const modalStack: ModalEntry[] = [];
+let modalSeq = 0;
 let ignorePopCount = 0;
 
 export function hasOpenModal(): boolean {
@@ -163,14 +169,15 @@ export function useModalLayer(open: boolean, onClose: () => void) {
 
   useEffect(() => {
     if (!open) return;
+    const token = `m_${++modalSeq}`;
     let hasHistory = false;
     try {
-      window.history.pushState({ ...(window.history.state ?? {}), __qsModal: true }, '');
+      window.history.pushState({ ...(window.history.state ?? {}), __qsModalId: token }, '');
       hasHistory = true;
     } catch {
       // 某些受限环境不支持 pushState 时静默降级
     }
-    const entry: ModalEntry = { id: Symbol('modal'), onClose: () => onCloseRef.current(), hasHistory };
+    const entry: ModalEntry = { id: Symbol('modal'), token, onClose: () => onCloseRef.current(), hasHistory };
     modalStack.push(entry);
 
     const onKey = (e: KeyboardEvent) => {
@@ -193,7 +200,9 @@ export function useModalLayer(open: boolean, onClose: () => void) {
       window.removeEventListener('popstate', onPop);
       const idx = modalStack.findIndex((x) => x.id === entry.id);
       if (idx >= 0) modalStack.splice(idx, 1);
-      if (entry.hasHistory) {
+      // 仅当栈顶历史记录仍是本弹窗压入的占位项时才回退，避免关闭弹窗同时跳转新页面时把新页面误弹掉
+      const curToken = (window.history.state as { __qsModalId?: string } | null)?.__qsModalId;
+      if (entry.hasHistory && curToken === entry.token) {
         entry.hasHistory = false;
         ignorePopCount++;
         try {
@@ -384,10 +393,10 @@ export function DialogHost() {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (req?.kind === 'prompt') {
-      setValue(req.defaultValue ?? '');
-      setTimeout(() => inputRef.current?.select(), 30);
-    }
+    if (req?.kind !== 'prompt') return;
+    setValue(req.defaultValue ?? '');
+    const t = window.setTimeout(() => inputRef.current?.select(), 30);
+    return () => window.clearTimeout(t);
   }, [req]);
   if (!req) return null;
   const close = (v: string | boolean | null) => {

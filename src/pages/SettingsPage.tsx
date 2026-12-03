@@ -22,7 +22,7 @@ import { getPlatform } from '../core/platform';
 import { useUI, type ColorMode, type ThemeName } from '../store/ui';
 import { ShortcutHelp } from './SessionPage';
 import { isOfflineReady } from '../pwa';
-import { Badge, Button, Field, IconButton, Select, Toggle, confirmDialog, cx, toast } from '../components/ui';
+import { Badge, Button, Field, IconButton, Select, Toggle, confirmDialog, cx, toast, useModalLayer } from '../components/ui';
 
 type SettingsSection = 'appearance' | 'practice' | 'storage' | 'shortcuts';
 
@@ -51,6 +51,8 @@ export function SettingsPage() {
   const platform = getPlatform();
   const [section, setSection] = useState<SettingsSection | null>(null);
   const [desktopSection, setDesktopSection] = useState<SettingsSection>('appearance');
+  // 移动端二级设置页纳入弹窗栈，按安卓返回键先回到设置一级列表
+  useModalLayer(section !== null, () => setSection(null));
   const [quota, setQuota] = useState<{ usage: number; quota: number } | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [offlineReady, setOfflineReady] = useState(false);

@@ -53,15 +53,24 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
   }, [query]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setData(null);
+      return;
+    }
+    let alive = true;
     setQuery('');
     setDebouncedQuery('');
     setActiveIdx(0);
-    setTimeout(() => inputRef.current?.focus(), 20);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 20);
     (async () => {
       const [banks, questions] = await Promise.all([db.banks.toArray(), db.questions.toArray()]);
+      if (!alive) return;
       setData({ banks, bankMap: new Map(banks.map((b) => [b.id, b])), questions });
     })();
+    return () => {
+      alive = false;
+      window.clearTimeout(focusTimer);
+    };
   }, [open]);
 
   useModalLayer(open, onClose);

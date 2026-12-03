@@ -34,7 +34,7 @@ import { uid } from '../core/id';
 import { useUI } from '../store/ui';
 import { QuestionView, answerLabel } from '../components/QuestionView';
 import { QuestionEditor } from '../components/QuestionEditor';
-import { Badge, Button, EmptyState, IconButton, Kbd, Textarea, confirmDialog, cx, toast } from '../components/ui';
+import { Badge, Button, EmptyState, IconButton, Kbd, Textarea, confirmDialog, cx, toast, useModalLayer } from '../components/ui';
 
 const snapshotOf = (q: Question) => ({ stem: q.stem, options: q.options, answer: q.answer, type: q.type });
 
@@ -134,6 +134,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [eliminated, setEliminated] = useState<Record<string, string[]>>({});
   const [lastAttempt, setLastAttempt] = useState<Record<string, string>>({});
   const [cardOpen, setCardOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
+  const [isMobileSheet, setIsMobileSheet] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 1024 : false));
   const [editing, setEditing] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -151,10 +152,20 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const elapsedSecRef = useRef(0);
   const dirty = useRef(false);
   const finished = useRef(false);
+  const submittingQidsRef = useRef<Set<string>>(new Set());
   const enterAt = useRef(Date.now());
   const autoNextTimer = useRef<number | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onResize = () => setIsMobileSheet(window.innerWidth < 1024);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // 移动端答题卡为全屏抽屉，纳入弹窗栈以确保安卓返回键先关闭抽屉而不是直接退出刷题页
+  useModalLayer(cardOpen && isMobileSheet, () => setCardOpen(false));
 
   const clearAutoNext = useCallback(() => {
     if (autoNextTimer.current !== null) {
@@ -166,16 +177,24 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
 
   // ── 加载会话 ──
   useEffect(() => {
+    let alive = true;
+    submittingQidsRef.current.clear();
     (async () => {
       const ss = await db.sessions.get(sessionId);
+      if (!alive) return;
       if (!ss) return setMissing(true);
       if (ss.status === 'finished') return navigate({ name: 'result', sessionId });
       const initSec = ss.elapsedSec ?? 0;
       elapsedSecRef.current = initSec;
       setS({ ...ss, elapsedSec: initSec });
-      setRules(await getGrading(ss.bankId, ss.paperId));
+      const gr = await getGrading(ss.bankId, ss.paperId);
+      if (!alive) return;
+      setRules(gr);
       enterAt.current = Date.now();
     })();
+    return () => {
+      alive = false;
+    };
   }, [sessionId, navigate]);
 
   // ── 自动保存草稿（断点续刷 / 模考中途退出恢复） ──
@@ -353,12 +372,13 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
 
   // ── 练习：提交判分 ──
   const submit = async (overrideResp?: string[]) => {
-    if (!s || !q || isExam || isMemorize || submitted) return;
+    if (!s || !q || isExam || isMemorize || submitted || submittingQidsRef.current.has(qid)) return;
     const ans = overrideResp ?? response;
     if (q.type !== 'subjective' && !isAnswered(q, ans)) {
       triggerFeedback('bad');
       return toast('请先选择或输入答案');
     }
+    submittingQidsRef.current.add(qid);
     const spent = (s.timeSpent[qid] ?? 0) + (Date.now() - enterAt.current);
     enterAt.current = Date.now();
     update((cur) => ({ ...cur, answers: overrideResp ? { ...cur.answers, [qid]: ans } : cur.answers, submitted: { ...cur.submitted, [qid]: true }, timeSpent: { ...cur.timeSpent, [qid]: spent } }));
@@ -427,6 +447,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
 
   const redo = () => {
     clearAutoNext();
+    submittingQidsRef.current.delete(qid);
     update((cur) => {
       const { [qid]: _a, ...answers } = cur.answers;
       const { [qid]: _b, ...submittedMap } = cur.submitted;
@@ -772,24 +793,22 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   return (
     <div className="flex h-full flex-col">
       {/* 顶栏 */}
-      <header className="no-print flex items-center gap-2 border-b border-line/80 bg-surface px-3.5 py-2.5 sm:gap-3 sm:px-5">
+      <header className="no-print flex items-center gap-1.5 border-b border-line/80 bg-surface px-3 py-2.5 sm:gap-3 sm:px-5">
         <IconButton title="退出" onClick={exitSession}>
           <ChevronLeft size={20} />
         </IconButton>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <div className="truncate text-sm font-semibold text-fg">{s.title}</div>
-          <button
-            type="button"
-            title="打开答题卡 (G)"
-            onClick={() => {
-              triggerFeedback('tap');
-              setCardOpen((v) => !v);
-            }}
-            className="shrink-0 rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums transition-colors hover:text-fg"
-          >
-            {idx + 1}/{total}
-          </button>
-        </div>
+        <div className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{s.title}</div>
+        <button
+          type="button"
+          title="打开答题卡 (G)"
+          onClick={() => {
+            triggerFeedback('tap');
+            setCardOpen((v) => !v);
+          }}
+          className="shrink-0 whitespace-nowrap rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums transition-colors hover:text-fg"
+        >
+          {idx + 1}/{total}
+        </button>
         {isExam && (
           <ExamTimer
             sessionId={s.id}
@@ -805,12 +824,14 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         {!isExam && !isMemorize && combo >= 2 && (
           <div
             key={combo}
+            title={`连对 ${combo} 题`}
             className={cx(
-              'combo-pop flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums',
+              'combo-pop flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium tabular-nums sm:gap-1 sm:px-2.5',
               combo >= 5 ? 'bg-ok-soft text-ok' : 'bg-primary-soft text-primary',
             )}
           >
-            <Flame size={12} /> {combo} 连对
+            <Flame size={12} className="shrink-0" /> {combo}
+            <span className="hidden sm:inline">连对</span>
           </div>
         )}
         {isMemorize && (
@@ -823,9 +844,11 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
             速背
           </Button>
         )}
-        <IconButton title="快捷键 (?)" onClick={() => setShowHelp((v) => !v)} className="hidden sm:inline-flex">
-          <CircleHelp size={18} />
-        </IconButton>
+        {!getPlatform().isTouch && (
+          <IconButton title="快捷键 (?)" onClick={() => setShowHelp((v) => !v)} className="hidden sm:inline-flex">
+            <CircleHelp size={18} />
+          </IconButton>
+        )}
         <IconButton
           title={prefs.focusMode ? '退出沉浸模式' : '沉浸模式'}
           onClick={() => setPrefs({ focusMode: !prefs.focusMode })}
@@ -837,11 +860,11 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
           <LayoutGrid size={17} />
         </IconButton>
         {isExam ? (
-          <Button variant="primary" size="sm" onClick={() => finish(false)}>
+          <Button variant="primary" size="sm" className="shrink-0" onClick={() => finish(false)}>
             交卷
           </Button>
         ) : (
-          <Button size="sm" variant={allDone ? 'primary' : 'secondary'} onClick={() => finish(false)}>
+          <Button size="sm" className="shrink-0" variant={allDone ? 'primary' : 'secondary'} onClick={() => finish(false)}>
             <span className="sm:hidden">完成</span>
             <span className="hidden sm:inline">{isMemorize ? '结束背题' : '结束并查看结果'}</span>
           </Button>
@@ -849,7 +872,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       </header>
 
       <div className="relative h-1 bg-surface2">
-        <div className="h-full bg-primary transition-all duration-500 ease-out" style={{ width: `${(doneCount / total) * 100}%` }} />
+        <div className="h-full bg-primary transition-all duration-500 ease-out" style={{ width: `${total ? (doneCount / total) * 100 : 0}%` }} />
       </div>
 
       <div className="relative flex min-h-0 flex-1">
@@ -1182,8 +1205,10 @@ function Legend({ items }: { items: [string, string][] }) {
 
 function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: string; note: string }) {
   const [open, setOpen] = useState(!!note);
+  const [wantFocus, setWantFocus] = useState(false);
   const [text, setText] = useState(note);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const textRef = useRef(text);
   const savedRef = useRef(note);
   textRef.current = text;
@@ -1197,10 +1222,20 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
   }, [note]);
 
   useEffect(() => {
-    const onFocusNote = () => setOpen(true);
+    const onFocusNote = () => {
+      setOpen(true);
+      setWantFocus(true);
+    };
     window.addEventListener('focus-question-note', onFocusNote);
     return () => window.removeEventListener('focus-question-note', onFocusNote);
   }, []);
+
+  useEffect(() => {
+    if (open && wantFocus) {
+      textareaRef.current?.focus();
+      setWantFocus(false);
+    }
+  }, [open, wantFocus]);
 
   useEffect(() => {
     if (text === savedRef.current) return;
@@ -1224,7 +1259,14 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
 
   if (!open) {
     return (
-      <button type="button" className="mt-4 flex items-center gap-1.5 text-sm text-muted hover:text-fg" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="mt-4 flex items-center gap-1.5 text-sm text-muted hover:text-fg"
+        onClick={() => {
+          setOpen(true);
+          setWantFocus(true);
+        }}
+      >
         <StickyNote size={15} /> 记笔记 / 记忆口诀
       </button>
     );
@@ -1243,8 +1285,8 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
         )}
       </div>
       <Textarea
+        ref={textareaRef}
         rows={3}
-        autoFocus
         value={text}
         placeholder="记录笔记或口诀（自动保存）"
         onChange={(e) => setText(e.target.value)}
@@ -1282,7 +1324,11 @@ function HistoryPanel({ attempts }: { attempts: Attempt[] }) {
             const snap = a.snapshot;
             let resp = a.response.join('；');
             if (snap.type === 'single' || snap.type === 'multiple')
-              resp = a.response.map((r) => String.fromCharCode(65 + snap.options.findIndex((o) => o.id === r))).join('');
+              resp = a.response
+                .map((r) => snap.options.findIndex((o) => o.id === r))
+                .filter((i) => i >= 0)
+                .map((i) => String.fromCharCode(65 + i))
+                .join('');
             if (snap.type === 'judge') resp = a.response[0] === 'true' ? '√' : a.response[0] === 'false' ? '×' : '';
             return (
               <div key={a.id} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-theme bg-surface2 px-3 py-1.5 text-xs">

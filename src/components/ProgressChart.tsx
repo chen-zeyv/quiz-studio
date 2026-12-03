@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import type { Attempt, Session } from '../db/types';
 import { computeProgressTrend } from '../core/stats';
@@ -59,7 +59,7 @@ function SvgTrendLine({
       : '';
 
   const strokeColor = tone === 'ok' ? 'var(--ok)' : 'var(--primary)';
-  const gradId = tone === 'ok' ? 'trend-grad-ok' : 'trend-grad-primary';
+  const gradId = `trend-grad-${useId()}`;
   const labelStep = points.length <= 6 ? 1 : Math.ceil(points.length / 5);
 
   return (

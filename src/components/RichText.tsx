@@ -56,7 +56,7 @@ function ImageLightbox({ src, alt, onClose }: { src: string; alt?: string; onClo
         type="button"
         aria-label="关闭预览"
         onClick={onClose}
-        className="pt-safe fixed right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+        className="fixed right-4 top-[calc(1rem+env(safe-area-inset-top,0px))] z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
       >
         <X size={20} />
       </button>
@@ -74,7 +74,7 @@ function ImageLightbox({ src, alt, onClose }: { src: string; alt?: string; onClo
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pb-safe fixed bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/60 px-2.5 py-1.5 text-xs text-white backdrop-blur-md"
+        className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/60 px-2.5 py-1.5 text-xs text-white backdrop-blur-md"
       >
         <button
           type="button"

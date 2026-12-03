@@ -54,9 +54,13 @@ export function registerServiceWorker() {
           : undefined,
       )
       .then(() => {
-        if (hadController && !sessionStorage.getItem('__sw_cleaned__')) {
-          sessionStorage.setItem('__sw_cleaned__', '1');
-          window.location.reload();
+        try {
+          if (hadController && !sessionStorage.getItem('__sw_cleaned__')) {
+            sessionStorage.setItem('__sw_cleaned__', '1');
+            window.location.reload();
+          }
+        } catch {
+          // 隐私模式或受限 WebView 禁用 sessionStorage 时静默忽略
         }
       })
       .catch(() => {});

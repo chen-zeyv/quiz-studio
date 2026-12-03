@@ -87,8 +87,10 @@ function gradeMultiple(q: Question, response: string[], rules: GradingRules): Gr
   switch (rules.multiple) {
     case 'proportional':
       return { correct: false, ratio: picked.size / answer.size };
-    case 'fixed':
-      return { correct: false, ratio: Math.max(0, Math.min(1, rules.partialRatio)) };
+    case 'fixed': {
+      const r = Number.isFinite(rules.partialRatio) ? rules.partialRatio : 0;
+      return { correct: false, ratio: Math.max(0, Math.min(1, r)) };
+    }
     default:
       return { correct: false, ratio: 0 };
   }

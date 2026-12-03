@@ -54,13 +54,16 @@ export function HomePage() {
     ]);
     const nowMs = Date.now();
     const m = new Map<string, { count: number; done: number; total: number; correct: number; wrong: number; due: number }>();
+    const liveQIds = new Set<string>();
     for (const q of questions) {
       if (q.type === 'material') continue;
+      liveQIds.add(q.id);
       const e = m.get(q.bankId) ?? { count: 0, done: 0, total: 0, correct: 0, wrong: 0, due: 0 };
       e.count++;
       m.set(q.bankId, e);
     }
-    for (const s of stats) {
+    const liveStats = stats.filter((s) => liveQIds.has(s.questionId));
+    for (const s of liveStats) {
       const e = m.get(s.bankId);
       if (!e) continue;
       if (s.total > 0) e.done++;
@@ -73,9 +76,9 @@ export function HomePage() {
       byBank: m,
       attempts,
       sessions,
-      overview: computeStudyOverview(attempts, stats, nowMs),
+      overview: computeStudyOverview(attempts, liveStats, nowMs),
       totalAttempts: attempts.length,
-      dueStats: stats.filter((s) => isReviewDue(s, nowMs)).sort((a, b) => (a.nextReviewAt ?? 0) - (b.nextReviewAt ?? 0)),
+      dueStats: liveStats.filter((s) => isReviewDue(s, nowMs)).sort((a, b) => (a.nextReviewAt ?? 0) - (b.nextReviewAt ?? 0)),
     };
   }, []);
   const active = useLiveQuery(() => db.sessions.where('status').equals('active').reverse().sortBy('updatedAt'), []) ?? [];
@@ -243,7 +246,8 @@ export function HomePage() {
           <div className="divide-y divide-line/60 border-y border-line/70">
             {active.slice(0, 4).map((s) => {
               const answered = Object.keys(s.answers).filter((k) => (s.answers[k] ?? []).some((v) => v.trim() !== '')).length;
-              const pct = s.questionIds.length ? Math.round(((s.current + 1) / s.questionIds.length) * 100) : 0;
+              const curPos = s.questionIds.length ? Math.min(s.current + 1, s.questionIds.length) : 0;
+              const pct = s.questionIds.length ? Math.min(100, Math.round((curPos / s.questionIds.length) * 100)) : 0;
               return (
                 <div
                   key={s.id}
@@ -258,7 +262,7 @@ export function HomePage() {
                         <div className="h-full rounded-full bg-primary transition-all duration-500 ease-out" style={{ width: `${pct}%` }} />
                       </div>
                       <span className="text-[11px] text-muted tabular-nums">
-                        {s.current + 1}/{s.questionIds.length} · 已答 {answered}
+                        {curPos}/{s.questionIds.length} · 已答 {answered}
                       </span>
                     </div>
                   </div>

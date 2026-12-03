@@ -48,6 +48,8 @@ export function QuestionEditor({
   const [tagText, setTagText] = useState('');
   const [shuffleTouched, setShuffleTouched] = useState(false);
   const initialSnapRef = useRef<string>('');
+  const savingRef = useRef(false);
+  const saveRef = useRef<(andNew: boolean) => void>(() => {});
   const chapters = useLiveQuery(() => db.chapters.where('bankId').equals(bankId).toArray(), [bankId]) ?? [];
   const materials =
     useLiveQuery(() => db.questions.where('bankId').equals(bankId).filter((x) => x.type === 'material').toArray(), [bankId]) ?? [];
@@ -68,7 +70,11 @@ export function QuestionEditor({
     });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQ(null);
+      savingRef.current = false;
+      return;
+    }
     let alive = true;
     setShuffleTouched(false);
     (async () => {
@@ -86,18 +92,18 @@ export function QuestionEditor({
     };
   }, [open, questionId, bankId, defaultChapterId]);
 
-  // 桌面端快捷键：Ctrl+S / ⌘S 保存题目
+  // 桌面端快捷键：Ctrl+S / ⌘S 保存题目（使用 ref 避免每次按键重绑监听器）
   useEffect(() => {
-    if (!open || !q) return;
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        save(false);
+        saveRef.current(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [open]);
 
   if (!open || !q) return null;
 
@@ -147,6 +153,7 @@ export function QuestionEditor({
   };
 
   const save = async (andNew: boolean) => {
+    if (savingRef.current) return;
     const cleaned: Question = {
       ...q,
       options: q.type === 'single' || q.type === 'multiple' ? q.options.filter((o) => o.text.trim()) : [],
@@ -160,25 +167,31 @@ export function QuestionEditor({
     }
     const err = validate(cleaned);
     if (err) return toast(err, 'bad');
-    const saved = await saveQuestion(cleaned);
-    toast(questionId ? `已保存（版本 v${saved.version}）` : '已添加题目', 'ok');
-    onSaved?.(saved);
-    if (andNew) {
-      const next = blankQuestion(bankId, cleaned.chapterId);
-      next.type = cleaned.type === 'material' ? 'single' : cleaned.type;
-      next.parentId = cleaned.type === 'material' ? saved.id : cleaned.parentId;
-      next.tags = cleaned.tags;
-      next.difficulty = cleaned.difficulty;
-      if (next.type === 'fill') next.answer = [''];
-      if (next.type === 'subjective') next.answer = [''];
-      if (next.type === 'judge') next.answer = [];
-      const nextTags = next.tags.join(', ');
-      initialSnapRef.current = snapOf(next, nextTags);
-      setQ(next);
-      setTagText(nextTags);
-      setShuffleTouched(false);
-    } else onClose();
+    savingRef.current = true;
+    try {
+      const saved = await saveQuestion(cleaned);
+      toast(questionId ? `已保存（版本 v${saved.version}）` : '已添加题目', 'ok');
+      onSaved?.(saved);
+      if (andNew) {
+        const next = blankQuestion(bankId, cleaned.chapterId);
+        next.type = cleaned.type === 'material' ? 'single' : cleaned.type;
+        next.parentId = cleaned.type === 'material' ? saved.id : cleaned.parentId;
+        next.tags = cleaned.tags;
+        next.difficulty = cleaned.difficulty;
+        if (next.type === 'fill') next.answer = [''];
+        if (next.type === 'subjective') next.answer = [''];
+        if (next.type === 'judge') next.answer = [];
+        const nextTags = next.tags.join(', ');
+        initialSnapRef.current = snapOf(next, nextTags);
+        setQ(next);
+        setTagText(nextTags);
+        setShuffleTouched(false);
+      } else onClose();
+    } finally {
+      savingRef.current = false;
+    }
   };
+  saveRef.current = save;
 
   const isDirty = initialSnapRef.current !== '' && snapOf(q, tagText) !== initialSnapRef.current;
   const requestClose = async () => {

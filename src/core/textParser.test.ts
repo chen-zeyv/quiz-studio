@@ -486,6 +486,35 @@ B. 乙`,
       expect(excelRow.options).toEqual(['甲', '乙']);
       expect(excelRow.answer).toEqual(['1']);
     });
+
+    it('不把“3. 判断对错题（每题1分，共10题10分）”等大题标题误切为简答题', () => {
+      const { items } = parseQuestionText(
+        `3. 判断对错题（每题1分，共10题10分）
+1. 实践是检验真理的唯一标准。
+答案：对`,
+      );
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ type: 'judge', stem: '实践是检验真理的唯一标准。', answer: ['true'] });
+    });
+
+    it('分离式答案回填保留不定项多选题型且支持小写 (t)/(f) 判断括号', () => {
+      const { items } = parseQuestionText(
+        `二、不定项选择题
+1. 下列关于实践的说法正确的是（ ）
+A. 实践是认识的基础
+B. 认识决定实践
+C. 实践与认识无关
+
+参考答案
+1. A`,
+      );
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ type: 'multiple', answer: ['0'] });
+
+      const judgeLower = parseQuestionText('1. 地球围绕太阳公转。（t）\n2. 月球是恒星。（f）');
+      expect(judgeLower.items[0]).toMatchObject({ type: 'judge', stem: '地球围绕太阳公转。（　）', answer: ['true'] });
+      expect(judgeLower.items[1]).toMatchObject({ type: 'judge', stem: '月球是恒星。（　）', answer: ['false'] });
+    });
   });
 });
 

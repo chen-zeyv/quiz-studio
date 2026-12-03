@@ -69,6 +69,60 @@ export function answerLabel(q: Question, order?: string[]): string {
   }
 }
 
+const LEAK_FALSE_PREFIX = /(?:图|表|式|第|选项|维生素|附录|方案)\s*$/;
+const LEAK_ANY_CHOICE = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】]/g;
+const LEAK_LINE_END_JUDGE = /[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F|t|f|是|否)\s*[)）\]】](\s*[。？?！!．.]?)(?=\s*(?:\n|$))/;
+const LEAK_JUDGE_TRUE = /^(对|正确|√|✓|✔|t|是)$/i;
+const LEAK_JUDGE_FALSE = /^(错|错误|×|✗|✘|f|否)$/i;
+
+/** 作答前兜底遮盖旧题库中遗留在题干括号里的答案（兼容句尾、多行题干首行尾及句中唯一匹配），避免刷题泄题 */
+export function maskLeakedStemAnswer(q: Question, stem: string): string {
+  if (q.type === 'single' || q.type === 'multiple') {
+    const ansLetters = q.options
+      .map((o, idx) => (q.answer.includes(o.id) ? letterOf(idx) : null))
+      .filter((x): x is string => !!x)
+      .sort()
+      .join('');
+    if (!ansLetters) return stem;
+    const matches = Array.from(stem.matchAll(LEAK_ANY_CHOICE)).filter((m) => {
+      const idx = m.index ?? 0;
+      if (LEAK_FALSE_PREFIX.test(stem.slice(0, idx))) return false;
+      const normLetters = Array.from(
+        new Set(
+          m[1]
+            .replace(/[Ａ-Ｚａ-ｚ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+            .toUpperCase()
+            .replace(/[^A-H]/g, '')
+            .split(''),
+        ),
+      )
+        .sort()
+        .join('');
+      return normLetters === ansLetters;
+    });
+    if (matches.length === 1 && matches[0].index !== undefined) {
+      const m = matches[0];
+      return `${stem.slice(0, m.index)}（　）${stem.slice(m.index + m[0].length)}`;
+    }
+    if (matches.length > 1) {
+      const endOne = matches.find((m) => m.index !== undefined && /^\s*[。？?！!：:．.]?\s*(?:\n|$)/.test(stem.slice(m.index + m[0].length)));
+      if (endOne && endOne.index !== undefined) {
+        return `${stem.slice(0, endOne.index)}（　）${stem.slice(endOne.index + endOne[0].length)}`;
+      }
+    }
+  } else if (q.type === 'judge') {
+    const m = stem.match(LEAK_LINE_END_JUDGE);
+    if (m && m.index !== undefined) {
+      const expected = q.answer[0];
+      const matchedAns = LEAK_JUDGE_TRUE.test(m[1]) ? 'true' : LEAK_JUDGE_FALSE.test(m[1]) ? 'false' : null;
+      if (!expected || matchedAns === expected) {
+        return `${stem.slice(0, m.index)}（　）${m[2] ?? ''}${stem.slice(m.index + m[0].length)}`;
+      }
+    }
+  }
+  return stem;
+}
+
 export const QuestionView = memo(function QuestionView({
   question: q,
   parent,
@@ -178,7 +232,7 @@ export const QuestionView = memo(function QuestionView({
           {index !== undefined && <span className="text-xs font-medium text-muted tabular-nums">第 {index + 1} 题</span>}
         </div>
         <div className="min-w-0">
-          <RichText text={q.stem} />
+          <RichText text={reveal ? q.stem : maskLeakedStemAnswer(q, q.stem)} />
         </div>
       </div>
 
@@ -436,7 +490,7 @@ export const QuestionView = memo(function QuestionView({
               <div className={cx(collapsedPreview && 'max-h-[4.8em] overflow-hidden')}>
                 <RichText text={parsed.body} />
               </div>
-              {collapsedPreview && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-primary-soft/80 to-transparent" />}
+              {collapsedPreview && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-bg/95 to-transparent" />}
             </div>
           )}
 

@@ -18,7 +18,17 @@ export function GradingRulesForm({ value, onChange }: { value: GradingRules; onC
         </Field>
         {value.multiple === 'fixed' && (
           <Field label="少选比例（如 0.5）">
-            <Input type="number" step={0.1} min={0} max={1} value={value.partialRatio} onChange={(e) => set({ partialRatio: Number(e.target.value) })} />
+            <Input
+              type="number"
+              step={0.1}
+              min={0}
+              max={1}
+              value={value.partialRatio}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                set({ partialRatio: Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0 });
+              }}
+            />
           </Field>
         )}
         <Field label="错题连对移出次数">

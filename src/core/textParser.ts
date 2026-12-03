@@ -39,7 +39,10 @@ export interface ParseOutput {
 }
 
 const RE_HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
-const RE_SECTION_HEADER = /^\s*[一二三四五六七八九十]+[、.．]\s*(.+)$/;
+const RE_SECTION_HEADER = /^\s*(?:[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十]+[)）]\s*[、.．]?)\s*(.+)$/;
+/** 纯大题分组标题（如“判断对错题（每题1分，共10题10分）”），不应被误切为独立简答题 */
+const RE_PURE_SECTION_TITLE =
+  /^(?:单项选择|多项选择|不定项选择|不定项|单选|多选|判断对错|判断正误|判断|是非|填空|简答|论述|材料分析|案例分析|计算|问答|主观)题?\s*(?:[（(【\[][^）)\]】]{0,50}[）)\]】])?\s*[：:。.]?\s*$/;
 const RE_DETACHED_ANSWER_HEADER = /^\s*(?:#{1,6}\s*)?[【\[=—\-*]*\s*(参考答案(?:与解析|及解析)?|答案(?:与解析|及解析|汇总|速查)|标准答案(?:与解析|及解析)?)\s*[】\]=—\-*:：]*\s*$/;
 /** 匹配常见题号：1. / 1、 / 1） / 1： / １． / 第1题 / 【1】 / [1] */
 const RE_QUESTION = /^\s*(?:第\s*([0-9０-９]{1,4})\s*题\s*[.、．:：)）]?|[【\[]\s*([0-9０-９]{1,4})\s*[】\]]\s*[.、．:：]?|([0-9０-９]{1,4})\s*[.、．)）:：])\s*(?![0-9０-９])(.*)$/;
@@ -320,8 +323,8 @@ const RE_END_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]
 const RE_END_CHOICE_AFTER_EMPTY_PAREN = /([（(]\s*[)）])\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)(\s*[。？?！!：:．.]?\s*)$/;
 const RE_ANY_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】]/g;
 const RE_CHOICE_PAREN_FALSE_PREFIX = /(?:图|表|式|第|选项|维生素|附录|方案)\s*$/;
-const RE_START_JUDGE_PAREN = /^[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）\]】]\s*/;
-const RE_END_JUDGE_PAREN = /[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）\]】](\s*[。？?！!．.]?\s*)$/;
+const RE_START_JUDGE_PAREN = /^[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F|t|f|是|否)\s*[)）\]】]\s*/;
+const RE_END_JUDGE_PAREN = /[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F|t|f|是|否)\s*[)）\]】](\s*[。？?！!．.]?\s*)$/;
 
 /**
  * 识别并遮盖题干括号里自带的答案（如 “……说明（B）”、“……说明（b）”、“……说明[B]”、“……说明（）B”、“（B）……”、“……的是（ABC）。”）：
@@ -670,7 +673,7 @@ export function applyDetachedAnswers(items: ParsedQuestion[], answerText: string
     const entry = (q.num !== undefined ? ansMap.get(q.num) : undefined) ?? ansMap.get(seq);
     if (!entry || (q.answer.length > 0 && q.analysis)) return q;
 
-    const d = newDraft(q.chapterPath, q.line, false, q.num);
+    const d = newDraft(q.chapterPath, q.line, false, q.num, q.type === 'multiple' ? 'multiple' : null);
     // 保留显式类型，除非原本因缺答案被误判成 single/subjective
     d.explicitType = q.options.length >= 2 ? null : q.type === 'subjective' && (JUDGE_TRUE.test(entry.answer) || JUDGE_FALSE.test(entry.answer)) ? 'judge' : q.type;
     d.stem = [q.stem];
@@ -780,10 +783,19 @@ export function parseQuestionText(text: string): ParseOutput {
       continue;
     }
 
-    // Word / PDF 常见的“一、单项选择题”“二、判断题”大题标题
+    // Word / PDF 常见的“一、单项选择题”“（三）判断对错题（每题1分）”大题标题
     const sec = line.match(RE_SECTION_HEADER);
     if (sec) {
       const hint = hintTypeFromSection(sec[1]);
+      if (hint) {
+        flushTop();
+        sectionHintType = hint;
+        continue;
+      }
+    }
+    // 无序号的纯大题标题（如“判断对错题（每题1分，共10题10分）”）同样只切换题型提示，不生成假题
+    if (RE_PURE_SECTION_TITLE.test(line.trim())) {
+      const hint = hintTypeFromSection(line.trim());
       if (hint) {
         flushTop();
         sectionHintType = hint;
@@ -802,6 +814,16 @@ export function parseQuestionText(text: string): ParseOutput {
 
     const q = line.match(RE_QUESTION);
     if (q) {
+      const qRest = q[4].trim();
+      // 阿拉伯数字编号的大题标题（如“3. 判断对错题（每题1分，共10题10分）”）不切为简答题
+      if (RE_PURE_SECTION_TITLE.test(qRest)) {
+        const hint = hintTypeFromSection(qRest);
+        if (hint) {
+          flushTop();
+          sectionHintType = hint;
+          continue;
+        }
+      }
       flushTop();
       const qNum = parseInt(TO_ASCII_DIGITS(q[1] ?? q[2] ?? q[3]), 10);
       top = startQuestion(q[4], lineNo, false, qNum);

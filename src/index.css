@@ -198,32 +198,34 @@ body {
   height: 3px;
 }
 
-.rounded-theme {
-  border-radius: var(--radius);
-}
+@layer utilities {
+  .rounded-theme {
+    border-radius: var(--radius);
+  }
 
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
-}
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 
-.no-scrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 
-.hero-soft {
-  background: var(--hero-surface);
+  .hero-soft {
+    background: var(--hero-surface);
+  }
 }
 
 /* ───────────── 稳重零位移微动效 ───────────── */

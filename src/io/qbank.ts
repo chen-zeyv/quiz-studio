@@ -270,7 +270,8 @@ export async function exportCramSheetMarkdown(bankId: string): Promise<Blob> {
     }
   }
 
-  return new Blob([lines.join('\n').trim() + '\n'], { type: 'text/markdown;charset=utf-8' });
+  const md = await inlineMediaMarkdown(lines.join('\n').trim() + '\n');
+  return new Blob([md], { type: 'text/markdown;charset=utf-8' });
 }
 
 export interface MergeReport {
@@ -407,7 +408,12 @@ export async function importQBankZip(file: Blob): Promise<MergeReport> {
   if (rawJson.length > MAX_DATA_JSON_CHARS) {
     throw new Error('data.json 体积超过 50 MB 上限，已拒绝导入');
   }
-  const data = JSON.parse(rawJson) as QBankData;
+  let data: QBankData;
+  try {
+    data = JSON.parse(rawJson) as QBankData;
+  } catch {
+    throw new Error('data.json 格式损坏，无法解析');
+  }
   const media = new Map<string, Blob>();
   const entries = zip.folder('media');
   if (entries) {
