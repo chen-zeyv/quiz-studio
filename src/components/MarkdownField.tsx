@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { Bold, Code, Eye, ImagePlus, Minus, Pencil, Sigma } from 'lucide-react';
-import { putMedia } from '../db/repo';
+import { stageMedia } from '../db/repo';
 import { RichText } from './RichText';
 import { Textarea, cx, toast } from './ui';
 
-/** Markdown 输入框：编辑 / 预览切换，支持粘贴、选择或拖拽图片（存入本地媒体库） */
+/** Markdown 输入框：编辑 / 预览切换，支持粘贴、选择或拖拽图片（先暂存内存，保存题目时正式落盘） */
 export function MarkdownField({
   value,
   onChange,
@@ -45,7 +45,7 @@ export function MarkdownField({
     if (!imgs.length) return;
     try {
       const parts: string[] = [];
-      for (const f of imgs) parts.push(`![](media:${await putMedia(f)})`);
+      for (const f of imgs) parts.push(`![](media:${await stageMedia(f)})`);
       insert(parts.join('\n'));
       toast(`已插入 ${imgs.length} 张图片`, 'ok');
     } catch (e) {

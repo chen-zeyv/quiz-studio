@@ -136,6 +136,9 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
   );
 }
 
+/** 全局弹窗栈：嵌套弹窗时仅最顶层响应 Esc，避免误关底层编辑弹窗 */
+const modalStack: symbol[] = [];
+
 /** 双端自适应弹窗：桌面端居中，移动端默认底部抽屉；placement='top' 用于短输入弹窗，避免软键盘遮挡 */
 export function Modal({
   open,
@@ -155,18 +158,26 @@ export function Modal({
   placement?: 'sheet' | 'top';
 }) {
   const [kbOffset, setKbOffset] = useState(0);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    const id = Symbol('modal');
+    modalStack.push(id);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      const idx = modalStack.lastIndexOf(id);
+      if (idx >= 0) modalStack.splice(idx, 1);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open || typeof window === 'undefined' || !window.visualViewport) return;
@@ -299,7 +310,16 @@ interface DialogReq {
   okText?: string;
   resolve: (v: string | boolean | null) => void;
 }
-const useDialogStore = create<{ req: DialogReq | null; set: (r: DialogReq | null) => void }>((set) => ({ req: null, set: (req) => set({ req }) }));
+const useDialogStore = create<{ req: DialogReq | null; set: (r: DialogReq | null) => void }>((set, get) => ({
+  req: null,
+  set: (req) => {
+    const prev = get().req;
+    if (prev && req && prev !== req) {
+      prev.resolve(prev.kind === 'prompt' ? null : false);
+    }
+    set({ req });
+  },
+}));
 
 export function confirmDialog(title: string, message?: ReactNode, opts: { danger?: boolean; okText?: string } = {}): Promise<boolean> {
   return new Promise((resolve) => useDialogStore.getState().set({ kind: 'confirm', title, message, ...opts, resolve: (v) => resolve(v === true) }));

@@ -1,18 +1,88 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookOpenText, ChevronDown, ChevronRight, CircleAlert, Play, Printer, Search, Star, StickyNote, X } from 'lucide-react';
+import { BookOpenText, Check, ChevronDown, ChevronRight, CircleAlert, Play, Printer, Search, Star, StickyNote, X } from 'lucide-react';
 import { db } from '../db/schema';
-import { QUESTION_TYPE_LABEL, type Question } from '../db/types';
-import { getGrading, removeFromWrongBook, toggleStar } from '../db/repo';
+import { DEFAULT_GRADING, QUESTION_TYPE_LABEL, type Question } from '../db/types';
+import { removeFromWrongBook, saveNote, toggleStar } from '../db/repo';
 import { startListSession } from '../db/sessionService';
 import { triggerFeedback } from '../core/feedback';
 import { useUI } from '../store/ui';
 import { QuestionView } from '../components/QuestionView';
 import { PrintModal } from '../components/PrintModal';
 import { plainText } from './BankPage';
-import { Badge, Button, EmptyState, IconButton, Input, Select, toast } from '../components/ui';
+import { Badge, Button, EmptyState, IconButton, Input, Select, Textarea, toast } from '../components/ui';
 
 const PAGE_SIZE = 50;
+
+function InlineNoteEditor({ questionId, bankId, note }: { questionId: string; bankId: string; note: string }) {
+  const [open, setOpen] = useState(!!note);
+  const [text, setText] = useState(note);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const textRef = useRef(text);
+  const savedRef = useRef(note);
+  textRef.current = text;
+
+  useEffect(() => {
+    setText(note);
+    savedRef.current = note;
+    setSaveState('idle');
+  }, [note]);
+
+  useEffect(() => {
+    if (text === savedRef.current) return;
+    setSaveState('saving');
+    const t = window.setTimeout(async () => {
+      savedRef.current = text;
+      await saveNote(questionId, bankId, text);
+      setSaveState('saved');
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [text, questionId, bankId]);
+
+  useEffect(() => {
+    return () => {
+      if (textRef.current !== savedRef.current) {
+        saveNote(questionId, bankId, textRef.current);
+      }
+    };
+  }, [questionId, bankId]);
+
+  if (!open) {
+    return (
+      <button type="button" className="mt-4 flex items-center gap-1.5 text-sm text-muted hover:text-fg" onClick={() => setOpen(true)}>
+        <StickyNote size={15} /> 记笔记 / 记忆口诀
+      </button>
+    );
+  }
+  return (
+    <div className="mt-4">
+      <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-muted">
+        <span className="flex items-center gap-1.5">
+          <StickyNote size={14} className="text-warn" /> 我的笔记
+        </span>
+        {saveState === 'saving' && <span>保存中…</span>}
+        {saveState === 'saved' && (
+          <span className="inline-flex items-center gap-1 text-ok">
+            <Check size={12} /> 已保存
+          </span>
+        )}
+      </div>
+      <Textarea
+        rows={3}
+        value={text}
+        placeholder="记录笔记或口诀（自动保存）"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={async () => {
+          if (text !== savedRef.current) {
+            savedRef.current = text;
+            await saveNote(questionId, bankId, text);
+            setSaveState('saved');
+          }
+        }}
+      />
+    </div>
+  );
+}
 
 export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
   const { navigate, prefs } = useUI();
@@ -27,10 +97,12 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
     const stats = await (kind === 'wrong' ? db.stats.filter((s) => s.inWrongBook) : db.stats.filter((s) => s.starred || !!s.note)).toArray();
     const qs = (await db.questions.bulkGet(stats.map((s) => s.questionId))).filter((q): q is Question => !!q);
     const pids = Array.from(new Set(qs.map((q) => q.parentId).filter((x): x is string => !!x)));
-    const parents = (await db.questions.bulkGet(pids)).filter((q): q is Question => !!q);
-    const banks = await db.banks.toArray();
+    const [parents, banks] = await Promise.all([
+      db.questions.bulkGet(pids).then((arr) => arr.filter((p): p is Question => !!p)),
+      db.banks.toArray(),
+    ]);
     const removeStreak = new Map<string, number>();
-    for (const b of banks) removeStreak.set(b.id, (await getGrading(b.id)).wrongRemoveStreak);
+    for (const b of banks) removeStreak.set(b.id, b.grading?.wrongRemoveStreak ?? DEFAULT_GRADING.wrongRemoveStreak);
     return {
       stats: new Map(stats.map((s) => [s.questionId, s])),
       questions: qs,
@@ -229,12 +301,7 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
                   {open && (
                     <div className="border-t border-line/70 bg-bg/40 px-5 py-5 sm:px-6">
                       <QuestionView question={q} parent={q.parentId ? data.parents.get(q.parentId) : null} response={[]} reveal disabled fontSize={prefs.fontSize} />
-                      {st.note && (
-                        <div className="mt-4 rounded-theme border-l-[3px] border-l-warn bg-warn-soft/50 px-4 py-3 text-sm">
-                          <div className="mb-1 text-xs font-semibold text-warn">我的笔记</div>
-                          <div className="whitespace-pre-wrap">{st.note}</div>
-                        </div>
-                      )}
+                      <InlineNoteEditor questionId={q.id} bankId={q.bankId} note={st.note} />
                     </div>
                   )}
                 </div>

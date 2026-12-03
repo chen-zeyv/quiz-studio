@@ -7,6 +7,7 @@ import { getGrading, rebuildStats, saveSession } from '../db/repo';
 import { startListSession, startPaperExam } from '../db/sessionService';
 import { computeResult, formatDuration } from '../core/result';
 import { grade } from '../core/grading';
+import { uid } from '../core/id';
 import { triggerFeedback } from '../core/feedback';
 import { useUI } from '../store/ui';
 import { QuestionView } from '../components/QuestionView';
@@ -16,11 +17,11 @@ import { Badge, Button, EmptyState, IconButton, cx, toast } from '../components/
 
 type Filter = 'all' | 'wrong' | 'pending' | 'unsure';
 
-function useCountUp(target: number, duration = 480) {
-  const [val, setVal] = useState(0);
+function useCountUp(target: number, duration = 480, immediate = false) {
+  const [val, setVal] = useState(immediate ? target : 0);
   useEffect(() => {
-    if (target <= 0) {
-      setVal(0);
+    if (immediate || target <= 0) {
+      setVal(target > 0 ? target : 0);
       return;
     }
     let raf = 0;
@@ -33,7 +34,7 @@ function useCountUp(target: number, duration = 480) {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, duration]);
+  }, [target, duration, immediate]);
   return val;
 }
 
@@ -69,7 +70,7 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
 
   const computed = useMemo(() => (s && qmap ? computeResult(s, qmap, rules) : null), [s, qmap, rules]);
   const targetScore = s && computed ? (s.kind === 'exam' ? computed.result.score : computed.result.correctCount) : 0;
-  const displayScore = useCountUp(targetScore);
+  const displayScore = useCountUp(targetScore, 480, !!prefs.reduceMotion);
 
   if (s === undefined || !qmap || !computed) return <div className="p-8 text-sm text-muted">加载中…</div>;
   if (s === null) return <EmptyState title="记录不存在" action={<Button onClick={() => navigate({ name: 'home' })}>返回</Button>} />;
@@ -90,12 +91,36 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
   const onSelfGrade = async (qid: string, g: SelfGrade) => {
     const q = qmap.get(qid);
     if (!q) return;
-    const next = { ...s, selfGrades: { ...s.selfGrades, [qid]: g } };
+    triggerFeedback(g === 'right' ? 'ok' : 'bad');
+    const next = {
+      ...s,
+      submitted: { ...s.submitted, [qid]: true },
+      selfGrades: { ...s.selfGrades, [qid]: g },
+    };
     const { result: r } = computeResult(next, qmap, rules);
     await saveSession({ ...next, result: r });
     const res = grade(q, s.answers[qid] ?? [], rules, g);
     const att = await db.attempts.where('sessionId').equals(s.id).filter((a) => a.questionId === qid).first();
-    if (att) await db.attempts.update(att.id, { selfGrade: g, correct: res.correct, ratio: res.ratio });
+    if (att) {
+      await db.attempts.update(att.id, { selfGrade: g, correct: res.correct, ratio: res.ratio });
+    } else {
+      await db.attempts.put({
+        id: uid(),
+        questionId: q.id,
+        bankId: q.bankId,
+        sessionId: s.id,
+        kind: s.kind,
+        response: s.answers[qid] ?? [],
+        correct: res.correct,
+        ratio: res.ratio,
+        selfGrade: g,
+        unsure: !!s.unsure[qid],
+        durationMs: s.timeSpent[qid] ?? 0,
+        questionVersion: q.version,
+        snapshot: { stem: q.stem, options: q.options, answer: q.answer, type: q.type },
+        createdAt: Date.now(),
+      });
+    }
     await rebuildStats([qid]);
   };
 
@@ -381,7 +406,7 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
                 analysisDefaultOpen={g?.correct !== true}
                 index={i}
                 selfGrade={s.selfGrades[id] ?? null}
-                onSelfGrade={isExam && q.type === 'subjective' ? (gg) => onSelfGrade(id, gg) : undefined}
+                onSelfGrade={q.type === 'subjective' ? (gg) => onSelfGrade(id, gg) : undefined}
                 gradingRules={rules}
                 fontSize={prefs.fontSize}
               />

@@ -17,11 +17,14 @@ function SvgTrendLine({
   points,
   selectedIdx,
   onSelect,
+  onActivate,
   tone = 'primary',
 }: {
   points: ChartPoint[];
   selectedIdx: number;
   onSelect: (i: number) => void;
+  /** 仅在明确点击圆点时触发（用于页面跳转，避免鼠标划过误触发导航） */
+  onActivate?: (i: number) => void;
   tone?: 'primary' | 'ok';
 }) {
   const W = 520;
@@ -95,6 +98,7 @@ function SvgTrendLine({
             onClick={() => {
               if (i !== selectedIdx) triggerFeedback('tap');
               onSelect(i);
+              onActivate?.(i);
             }}
             onMouseEnter={() => onSelect(i)}
           >
@@ -232,14 +236,19 @@ export function PaperRoundsChart({
     0,
     rounds.findIndex((r) => r.id === currentSessionId),
   );
+  const [previewIdx, setPreviewIdx] = useState(currentIdx);
+  useEffect(() => {
+    setPreviewIdx(currentIdx);
+  }, [currentIdx]);
   const firstPct = points[0]?.value ?? 0;
   const lastPct = points[points.length - 1]?.value ?? 0;
   const delta = lastPct - firstPct;
+  const shownIdx = Math.min(previewIdx, Math.max(0, points.length - 1));
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between text-xs text-muted tabular-nums">
-        <span>{points[currentIdx]?.detail}</span>
+        <span>{points[shownIdx]?.detail}</span>
         {delta !== 0 && (
           <Badge tone={delta > 0 ? 'ok' : 'bad'}>
             较首轮 {delta > 0 ? `+${delta}%` : `${delta}%`}
@@ -248,10 +257,11 @@ export function PaperRoundsChart({
       </div>
       <SvgTrendLine
         points={points}
-        selectedIdx={currentIdx}
-        onSelect={(i) => {
+        selectedIdx={shownIdx}
+        onSelect={setPreviewIdx}
+        onActivate={(i) => {
           const target = rounds[i];
-          if (target) onSelectSession(target.id);
+          if (target && target.id !== currentSessionId) onSelectSession(target.id);
         }}
         tone="ok"
       />

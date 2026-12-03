@@ -615,6 +615,19 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     };
   }, [s, qmap, rules, isExam, isMemorize]);
 
+  const elimList = eliminated[qid];
+  const elimSet = useMemo(() => new Set(elimList ?? []), [elimList]);
+  const handleToggleEliminate = useCallback(
+    (oid: string) =>
+      setEliminated((m) => {
+        const set = new Set(m[qid] ?? []);
+        if (set.has(oid)) set.delete(oid);
+        else set.add(oid);
+        return { ...m, [qid]: Array.from(set) };
+      }),
+    [qid],
+  );
+
   if (missing) return <EmptyState title="会话不存在或已被删除" action={<Button onClick={() => navigate({ name: 'home' })}>返回首页</Button>} />;
   if (!s || !qmap) return <div className="p-8 text-sm text-muted">加载中…</div>;
   if (!q) {
@@ -635,18 +648,6 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const doneCount = isExam || isMemorize ? s.questionIds.filter((id) => statusOf(id) !== 'none').length : Object.keys(s.submitted).length;
   const allDone = !isExam && !isMemorize && s.questionIds.every((id) => s.submitted[id]);
   const curGrade = reveal && !isMemorize ? grade(q, response, rules, s.selfGrades[qid]) : null;
-  const elimList = eliminated[qid];
-  const elimSet = useMemo(() => new Set(elimList ?? []), [elimList]);
-  const handleToggleEliminate = useCallback(
-    (oid: string) =>
-      setEliminated((m) => {
-        const set = new Set(m[qid] ?? []);
-        if (set.has(oid)) set.delete(oid);
-        else set.add(oid);
-        return { ...m, [qid]: Array.from(set) };
-      }),
-    [qid],
-  );
 
   const exitSession = async () => {
     clearAutoNext();

@@ -234,7 +234,7 @@ export function blankQuestion(bankId: string, chapterId: string | null = null): 
   };
 }
 
-/** 保存题目；已存在时版本号 +1（§9-4） */
+/** 保存题目；已存在时版本号 +1（§9-4），同时将编辑器暂存的图片正式落盘 */
 export async function saveQuestion(q: Question): Promise<Question> {
   const existing = await db.questions.get(q.id);
   const saved: Question = {
@@ -243,6 +243,10 @@ export async function saveQuestion(q: Question): Promise<Question> {
     version: existing ? existing.version + 1 : q.version || 1,
     updatedAt: now(),
   };
+  const usedMedia = new Set<string>();
+  const joined = [saved.stem, saved.analysis, ...saved.options.map((o) => o.text), ...saved.answer].join('\n');
+  for (const m of joined.matchAll(MEDIA_REF_RE)) usedMedia.add(m[1]);
+  if (usedMedia.size) await commitStagedMedia(usedMedia);
   await db.questions.put(saved);
   return saved;
 }
