@@ -23,6 +23,7 @@ import {
   Tag,
   Trash2,
   Upload,
+  Wrench,
 } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type Paper, type Question, type QuestionStat, type QuestionType, type SessionKind, type SourceFile } from '../db/types';
@@ -38,7 +39,7 @@ import { useUI } from '../store/ui';
 import { ChapterTree } from '../components/ChapterTree';
 import { QuestionEditor } from '../components/QuestionEditor';
 import { PracticeSetup } from '../components/PracticeSetup';
-import { BankSettings } from '../components/BankSettings';
+import { BankSettings, type BankSettingsTab } from '../components/BankSettings';
 import { PaperModal } from '../components/PaperModal';
 import { PrintModal } from '../components/PrintModal';
 import { chapterPathName, flattenChapters } from '../components/chapterUtils';
@@ -89,7 +90,7 @@ export function BankPage({ bankId }: { bankId: string }) {
   const [shown, setShown] = useState(PAGE);
   const [editor, setEditor] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
   const [setup, setSetup] = useState<{ open: boolean; kind: SessionKind }>({ open: false, kind: 'practice' });
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsModal, setSettingsModal] = useState<{ open: boolean; tab: BankSettingsTab }>({ open: false, tab: 'basic' });
   const [paperModal, setPaperModal] = useState<{ open: boolean; paper: Paper | null; ids: string[] }>({ open: false, paper: null, ids: [] });
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState('');
@@ -239,10 +240,13 @@ export function BankPage({ bankId }: { bankId: string }) {
             >
               <Printer size={17} />
             </IconButton>
+            <IconButton title="题库清洗修复" onClick={() => setSettingsModal({ open: true, tab: 'repair' })}>
+              <Wrench size={17} />
+            </IconButton>
             <IconButton title="导入 / 导出" onClick={() => navigate({ name: 'io', bankId })}>
               <Upload size={17} />
             </IconButton>
-            <IconButton title="题库设置" onClick={() => setSettingsOpen(true)}>
+            <IconButton title="题库设置" onClick={() => setSettingsModal({ open: true, tab: 'basic' })}>
               <Settings2 size={17} />
             </IconButton>
             <IconButton
@@ -664,7 +668,7 @@ export function BankPage({ bankId }: { bankId: string }) {
         initialKind={setup.kind}
         initialChapterId={chapter || null}
       />
-      <BankSettings open={settingsOpen} onClose={() => setSettingsOpen(false)} bank={bank} />
+      <BankSettings open={settingsModal.open} initialTab={settingsModal.tab} onClose={() => setSettingsModal((m) => ({ ...m, open: false }))} bank={bank} />
       <PaperModal
         open={paperModal.open}
         onClose={() => {

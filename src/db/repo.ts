@@ -15,6 +15,7 @@ import {
 import { now, sha256, uid } from '../core/id';
 import { deriveStats, emptyStat } from '../core/stats';
 import { shouldLockOrder } from '../core/shuffle';
+import { buildRepairMutation, type RepairSelection } from '../core/repair';
 
 const MEDIA_REF_RE = /media:([0-9a-f]{64})/g;
 
@@ -356,6 +357,29 @@ export async function renameTag(bankId: string, from: string, to: string) {
       updatedAt: t,
     })),
   );
+}
+
+/** 原地无损清洗题库污染（保留题目/选项 ID 与全部刷题进度、错题本、收藏、笔记），并级联删除误切假题 */
+export async function applyBankRepair(bankId: string, sel: RepairSelection): Promise<{ updated: number; deleted: number }> {
+  const qs = await db.questions.where('bankId').equals(bankId).toArray();
+  const { toUpdate, toDeleteIds } = buildRepairMutation(qs, sel);
+  const t = now();
+  if (toUpdate.length) {
+    await db.questions.bulkPut(
+      toUpdate.map((q) => ({
+        ...q,
+        version: (q.version || 1) + 1,
+        updatedAt: t,
+      })),
+    );
+  }
+  if (toDeleteIds.length) {
+    await deleteQuestions(toDeleteIds);
+  }
+  if (toUpdate.length || toDeleteIds.length) {
+    await db.banks.update(bankId, { updatedAt: t });
+  }
+  return { updated: toUpdate.length, deleted: toDeleteIds.length };
 }
 
 // ───────────────────────── 套卷 ─────────────────────────
