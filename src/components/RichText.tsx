@@ -6,30 +6,35 @@ import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
 import { Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { mediaUrl } from '../db/repo';
-import { cx } from './ui';
+import { cx, useModalLayer } from './ui';
 
 function ImageLightbox({ src, alt, onClose }: { src: string; alt?: string; onClose: () => void }) {
   const [scale, setScale] = useState(1);
+  useModalLayer(true, onClose);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      } else if (e.key === '+' || e.key === '=') {
+      if (e.key === '+' || e.key === '=') {
         e.preventDefault();
+        e.stopPropagation();
         setScale((s) => Math.min(3, +(s + 0.5).toFixed(2)));
       } else if (e.key === '-') {
         e.preventDefault();
+        e.stopPropagation();
         setScale((s) => Math.max(1, +(s - 0.5).toFixed(2)));
       } else if (e.key === '0') {
         e.preventDefault();
+        e.stopPropagation();
         setScale(1);
+      } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(e.key)) {
+        // 防止大图预览时方向键/回车穿透到底层刷题页误切题
+        e.preventDefault();
+        e.stopPropagation();
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, []);
 
   const toggleZoom = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -125,16 +130,20 @@ function ZoomableImage({ src, alt }: { src: string; alt?: string }) {
 }
 
 function MediaImage({ hash, alt }: { hash: string; alt?: string }) {
-  const [src, setSrc] = useState<string | null>(null);
+  const [state, setState] = useState<'loading' | 'missing' | string>('loading');
   useEffect(() => {
     let alive = true;
-    mediaUrl(hash).then((u) => alive && setSrc(u));
+    setState('loading');
+    mediaUrl(hash)
+      .then((u) => alive && setState(u ?? 'missing'))
+      .catch(() => alive && setState('missing'));
     return () => {
       alive = false;
     };
   }, [hash]);
-  if (!src) return <span className="inline-block rounded bg-surface2 px-2 py-0.5 text-xs text-muted">图片加载中…</span>;
-  return <ZoomableImage src={src} alt={alt} />;
+  if (state === 'loading') return <span className="inline-block rounded bg-surface2 px-2 py-0.5 text-xs text-muted">图片加载中…</span>;
+  if (state === 'missing') return <span className="inline-block rounded bg-bad-soft px-2 py-0.5 text-xs text-bad">图片已缺失</span>;
+  return <ZoomableImage src={state} alt={alt} />;
 }
 
 const components: Components = {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/schema';
 import { DEFAULT_GRADING, QUESTION_TYPE_LABEL, type GradingRules, type Paper, type Question, type QuestionType } from '../db/types';
@@ -53,8 +53,13 @@ export function PaperModal({
     return TYPE_ORDER.filter((t) => (m.get(t) ?? 0) > 0).map((t) => ({ type: t, count: m.get(t)! }));
   }, [targetIds, qmap]);
 
+  const scoresInitRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      scoresInitRef.current = false;
+      return;
+    }
+    scoresInitRef.current = false;
     setName(paper?.name ?? '');
     setDuration(paper?.durationMin ?? 120);
     setScore(paper?.items[0]?.score ?? 1);
@@ -63,7 +68,8 @@ export function PaperModal({
   }, [open, paper]);
 
   useEffect(() => {
-    if (!open || !questions?.length) return;
+    if (!open || !questions?.length || scoresInitRef.current) return;
+    scoresInitRef.current = true;
     const init: Partial<Record<QuestionType, number>> = {};
     const scoreById = new Map(paper?.items.map((i) => [i.questionId, i.score]) ?? []);
     const distinctScores = new Set<number>();

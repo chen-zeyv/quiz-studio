@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type Question, type QuestionType } from '../db/types';
-import { autoAllowShuffle, blankQuestion, saveQuestion } from '../db/repo';
+import { autoAllowShuffle, blankQuestion, clearStagedMedia, saveQuestion } from '../db/repo';
 import { uid } from '../core/id';
 import { appendAnalysisTemplate, hasAnalysisTemplate } from '../core/analysis';
 import { letterOf, shouldLockOrder } from '../core/shuffle';
@@ -69,9 +69,11 @@ export function QuestionEditor({
 
   useEffect(() => {
     if (!open) return;
+    let alive = true;
     setShuffleTouched(false);
     (async () => {
       const existing = questionId ? await db.questions.get(questionId) : undefined;
+      if (!alive) return;
       const base = existing ? structuredClone(existing) : blankQuestion(bankId, defaultChapterId ?? null);
       const initTags = base.tags.join(', ');
       initialSnapRef.current = snapOf(base, initTags);
@@ -79,6 +81,9 @@ export function QuestionEditor({
       setTagText(initTags);
       if (existing) setShuffleTouched(true);
     })();
+    return () => {
+      alive = false;
+    };
   }, [open, questionId, bankId, defaultChapterId]);
 
   // 桌面端快捷键：Ctrl+S / ⌘S 保存题目
@@ -177,12 +182,18 @@ export function QuestionEditor({
 
   const isDirty = initialSnapRef.current !== '' && snapOf(q, tagText) !== initialSnapRef.current;
   const requestClose = async () => {
-    if (!isDirty) return onClose();
+    if (!isDirty) {
+      clearStagedMedia();
+      return onClose();
+    }
     const ok = await confirmDialog('放弃未保存的修改？', '当前题目内容有未保存的改动，关闭后将会丢失。', {
       danger: true,
       okText: '放弃修改',
     });
-    if (ok) onClose();
+    if (ok) {
+      clearStagedMedia();
+      onClose();
+    }
   };
 
   const locked = shouldLockOrder(q.options);

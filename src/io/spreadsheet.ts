@@ -44,7 +44,7 @@ export function rowsToParsed(rows: Record<string, unknown>[], fallbackChapter?: 
     const stem = pick(row, '题干', '题目', '问题', 'stem', 'question');
     if (!stem) return;
     const options = OPTION_KEYS.map((L) => {
-      const val = pick(row, `选项${L}`, L, L.toLowerCase(), `option${L}`);
+      const val = pick(row, `选项${L}`, `选项 ${L}`, L, L.toLowerCase(), `option${L}`, `Option ${L}`, `Option${L}`);
       return val ? stripOptionPrefix(val, L) : '';
     });
     const chapRaw = pick(row, '章节', 'chapter');
@@ -127,14 +127,17 @@ export async function exportExcel(bankIds: string[], filename: string) {
   const header = ['题型', '题干', ...OPTION_KEYS.map((L) => `选项${L}`), '答案', '解析', '章节', '标签', '难度'];
   const rows: (string | number)[][] = [header];
 
+  const parentMap = new Map(questions.filter((q) => q.type === 'material').map((q) => [q.id, q]));
   const sorted = questions.filter((q) => q.type !== 'material').sort((a, b) => a.createdAt - b.createdAt);
   for (const q of sorted) {
     const chap = chapterPathName(chapters, q.chapterId);
     const chapFull = banks.length > 1 ? `${bankNames.get(q.bankId) ?? ''}/${chap === '未分类' ? '' : chap}`.replace(/\/$/, '') : chap === '未分类' ? '' : chap;
+    const parent = q.parentId ? parentMap.get(q.parentId) : undefined;
+    const fullStem = parent ? `【材料】${parent.stem.trim()}\n\n${q.stem}` : q.stem;
     const opts = OPTION_KEYS.map((_, i) => sanitizeSpreadsheetCell(q.options[i]?.text ?? ''));
     rows.push([
       QUESTION_TYPE_LABEL[q.type].replace(/题$/, ''),
-      sanitizeSpreadsheetCell(q.stem),
+      sanitizeSpreadsheetCell(fullStem),
       ...opts,
       sanitizeSpreadsheetCell(formatExcelAnswer(q)),
       sanitizeSpreadsheetCell(q.analysis),

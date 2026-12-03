@@ -117,6 +117,25 @@ export async function exportJson(bankIds: string[], includeProgress = true): Pro
   return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
 }
 
+/** 将文本中的 media:<hash> 引用内嵌为 Base64 Data URL，供外部 Markdown 编辑器直接显示图片 */
+export async function inlineMediaMarkdown(text: string): Promise<string> {
+  const hashes = Array.from(new Set(Array.from(text.matchAll(MEDIA_REF), (m) => m[1])));
+  if (!hashes.length) return text;
+  const media = (await db.media.bulkGet(hashes)).filter((m): m is MediaItem => !!m);
+  const dataUrls = new Map<string, string>();
+  await Promise.all(
+    media.map(async (m) => {
+      try {
+        const b64 = await blobToBase64(m.blob);
+        dataUrls.set(m.hash, `data:${m.mime || 'image/png'};base64,${b64}`);
+      } catch {
+        // 转换失败保留原引用
+      }
+    }),
+  );
+  return text.replace(MEDIA_REF, (raw, hash: string) => dataUrls.get(hash) ?? raw);
+}
+
 /** 导出为可读且可重新导入的 Markdown 题库文本（内嵌图片为 Base64 Data URL，外部阅读器可直接看图） */
 export async function exportMarkdown(bankIds: string[]): Promise<Blob> {
   const { data, media } = await collectData(bankIds, false);

@@ -317,7 +317,7 @@ function parseChoiceLetters(raw: string): string[] {
 
 const RE_START_CHOICE_PAREN = /^[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】]\s*/;
 const RE_END_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】](\s*[。？?！!：:．.]?\s*)$/;
-const RE_END_CHOICE_AFTER_EMPTY_PAREN = /([（(]\s*[)）])\s*([A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*)(\s*[。？?！!：:．.]?\s*)$/;
+const RE_END_CHOICE_AFTER_EMPTY_PAREN = /([（(]\s*[)）])\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)(\s*[。？?！!：:．.]?\s*)$/;
 const RE_ANY_CHOICE_PAREN = /[（(\[【]\s*([A-Ha-hＡ-Ｈａ-ｈ](?:[\s,，、]*[A-Ha-hＡ-Ｈａ-ｈ])*)\s*[)）\]】]/g;
 const RE_CHOICE_PAREN_FALSE_PREFIX = /(?:图|表|式|第|选项|维生素|附录|方案)\s*$/;
 const RE_START_JUDGE_PAREN = /^[（(\[【]\s*(对|错|正确|错误|√|×|✓|✗|✔|✘|T|F)\s*[)）\]】]\s*/;
@@ -573,7 +573,7 @@ export function parseDetachedAnswers(text: string): Map<number, DetachedAnswerEn
   };
 
   for (const raw of lines) {
-    const line = raw.trim();
+    const line = TO_ASCII_DIGITS(raw).trim();
     if (!line) continue;
     // 跳过“一、单选题”之类的分节标题
     if (RE_SECTION_HEADER.test(line) || RE_HEADING.test(line) || RE_DETACHED_ANSWER_HEADER.test(line)) {
@@ -582,9 +582,9 @@ export function parseDetachedAnswers(text: string): Map<number, DetachedAnswerEn
       continue;
     }
 
-    // 1) 区间格式：1-5 ABCDA  6-10 b d c a b
-    const rangeMatches = Array.from(line.matchAll(/(\d{1,4})\s*[-~～—–]\s*(\d{1,4})\s*[:：.、]?\s*([A-Ha-hＡ-Ｈａ-ｈ√×对错TFtf\s]+)/g));
-    if (rangeMatches.length > 0 && line.replace(/(\d{1,4})\s*[-~～—–]\s*(\d{1,4})\s*[:：.、]?\s*[A-Ha-hＡ-Ｈａ-ｈ√×对错TFtf\s]+/g, '').trim() === '') {
+    // 1) 区间格式：1-5 ABCDA  6-10 b d c a b（兼容全角连字符 －）
+    const rangeMatches = Array.from(line.matchAll(/(\d{1,4})\s*[-－~～—–]\s*(\d{1,4})\s*[:：.、]?\s*([A-Ha-hＡ-Ｈａ-ｈ√×对错TFtf\s]+)/g));
+    if (rangeMatches.length > 0 && line.replace(/(\d{1,4})\s*[-－~～—–]\s*(\d{1,4})\s*[:：.、]?\s*[A-Ha-hＡ-Ｈａ-ｈ√×对错TFtf\s]+/g, '').trim() === '') {
       for (const m of rangeMatches) {
         const start = parseInt(m[1], 10);
         const end = parseInt(m[2], 10);

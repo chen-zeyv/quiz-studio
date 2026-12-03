@@ -117,6 +117,7 @@ export function SettingsPage() {
     });
     if (!ok) return;
     await clearAllData();
+    setPrefs({ lastBackupAt: 0 });
     toast('全部本地数据已清空');
     navigate({ name: 'home' });
   };

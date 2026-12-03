@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom';
 import { Download, Printer } from 'lucide-react';
 import { QUESTION_TYPE_LABEL, type Question } from '../db/types';
 import { parseAnalysisSections } from '../core/analysis';
+import { blankAlternatives } from '../core/grading';
 import { triggerFeedback } from '../core/feedback';
 import { getPlatform } from '../core/platform';
-import { downloadBlob } from '../io/qbank';
+import { downloadBlob, inlineMediaMarkdown } from '../io/qbank';
 import { RichText } from './RichText';
 import { Badge, Button, Modal, Toggle, cx, toast } from './ui';
 
@@ -13,17 +14,16 @@ type AnswerLayout = 'inline' | 'end' | 'none';
 
 function formatAnswerText(q: Question): string {
   if (q.type === 'single' || q.type === 'multiple') {
-    return q.answer
-      .map((id) => {
-        const idx = q.options.findIndex((o) => o.id === id);
-        return idx >= 0 ? String.fromCharCode(65 + idx) : id;
-      })
+    const letters = q.options
+      .map((o, idx) => (q.answer.includes(o.id) ? String.fromCharCode(65 + idx) : null))
+      .filter(Boolean)
       .join('');
+    return letters || '—';
   }
   if (q.type === 'judge') {
     return q.answer[0] === 'true' ? '正确（√）' : q.answer[0] === 'false' ? '错误（×）' : '—';
   }
-  if (q.type === 'fill') return q.answer.join('；');
+  if (q.type === 'fill') return q.answer.map((a) => blankAlternatives(a).join(' / ')).join('；') || '—';
   return q.answer[0] ?? '—';
 }
 
@@ -108,7 +108,8 @@ export function PrintModal({
   const exportMarkdownSheet = async () => {
     setExporting(true);
     try {
-      const md = buildPrintableMarkdown(title, printableQuestions, parents, answerLayout, cramOnly);
+      const rawMd = buildPrintableMarkdown(title, printableQuestions, parents, answerLayout, cramOnly);
+      const md = await inlineMediaMarkdown(rawMd);
       const safe = (title || '刷题试卷').replace(/[\\/:*?"<>|]/g, '_');
       const msg = await downloadBlob(new Blob([md], { type: 'text/markdown;charset=utf-8' }), `${safe}.md`);
       triggerFeedback('ok');

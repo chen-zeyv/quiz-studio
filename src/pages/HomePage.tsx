@@ -95,6 +95,7 @@ export function HomePage() {
     const [topBankId] = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0];
     const ids = due.filter((s) => s.bankId === topBankId).map((s) => s.questionId);
     const bankName = banks?.find((b) => b.id === topBankId)?.name ?? '题库';
+    if (counts.size > 1) toast(`已优先开始「${bankName}」的 ${ids.length} 道到期题`);
     const session = await startListSession(topBankId, ids, `${bankName} · 到期复习`, prefs.shuffleOptions, 'practice');
     if (session) navigate({ name: 'session', sessionId: session.id });
   };
@@ -241,7 +242,7 @@ export function HomePage() {
           </div>
           <div className="divide-y divide-line/60 border-y border-line/70">
             {active.slice(0, 4).map((s) => {
-              const answered = Object.keys(s.answers).filter((k) => (s.answers[k] ?? []).length).length;
+              const answered = Object.keys(s.answers).filter((k) => (s.answers[k] ?? []).some((v) => v.trim() !== '')).length;
               const pct = s.questionIds.length ? Math.round(((s.current + 1) / s.questionIds.length) * 100) : 0;
               return (
                 <div

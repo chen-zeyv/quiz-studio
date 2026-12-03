@@ -48,7 +48,7 @@ B. 选项二
 function previewAnswer(p: ParsedQuestion): string {
   if (p.type === 'single' || p.type === 'multiple') return p.answer.map((i) => String.fromCharCode(65 + Number(i))).join('');
   if (p.type === 'judge') return p.answer[0] === 'true' ? '√' : p.answer[0] === 'false' ? '×' : '';
-  if (p.type === 'fill') return p.answer.join('；');
+  if (p.type === 'fill') return p.answer.map((a) => a.split('|').map((s) => s.trim()).filter(Boolean).join(' / ')).join('；');
   if (p.type === 'subjective') return (p.answer[0] ?? '').slice(0, 60);
   return '';
 }
@@ -292,9 +292,10 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
     if (!initialBankId && banks.length && exportIds.size === 0) setExportIds(new Set(banks.map((b) => b.id)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [banks.length]);
+  const validExportIds = useMemo(() => banks.filter((b) => exportIds.has(b.id)).map((b) => b.id), [banks, exportIds]);
 
   const doExport = async (fmt: 'zip' | 'json' | 'xlsx' | 'md') => {
-    const ids = Array.from(exportIds);
+    const ids = validExportIds;
     if (!ids.length) {
       triggerFeedback('bad');
       return toast('请选择要导出的题库', 'bad');
@@ -620,7 +621,16 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                     />
                   )}
                 </div>
-                <PreviewList items={textParsed.items} />
+                <div className="min-w-0 space-y-2.5">
+                  {textParsed.warnings.length > 0 && (
+                    <div className="max-h-24 overflow-y-auto rounded-xl bg-warn-soft/80 px-3 py-2 text-xs text-warn">
+                      {textParsed.warnings.slice(0, 12).map((w, i) => (
+                        <div key={i}>• {w}</div>
+                      ))}
+                    </div>
+                  )}
+                  <PreviewList items={textParsed.items} />
+                </div>
               </div>
 
               <div className="flex items-center justify-between border-t border-line/70 pt-3">
@@ -661,14 +671,14 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
         <div className="space-y-5">
           <div className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line/70">
             <div className="flex items-center justify-between border-b border-line/60 px-4 py-2.5 text-xs text-muted">
-              <span>选择导出题库（{exportIds.size}/{banks.length}）</span>
+              <span>选择导出题库（{validExportIds.length}/{banks.length}）</span>
               {banks.length > 1 && (
                 <button
                   type="button"
-                  onClick={() => setExportIds(exportIds.size === banks.length ? new Set() : new Set(banks.map((b) => b.id)))}
+                  onClick={() => setExportIds(validExportIds.length === banks.length ? new Set() : new Set(banks.map((b) => b.id)))}
                   className="text-primary hover:underline"
                 >
-                  {exportIds.size === banks.length ? '全不选' : '全选'}
+                  {validExportIds.length === banks.length ? '全不选' : '全选'}
                 </button>
               )}
             </div>
@@ -705,7 +715,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
                 <button
                   key={f.id}
                   type="button"
-                  disabled={busy || !exportIds.size}
+                  disabled={busy || !validExportIds.length}
                   onClick={() => doExport(f.id)}
                   className="group flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-bg/60 active:bg-surface2/60 disabled:opacity-40"
                 >

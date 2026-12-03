@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type Paper, type Question, type QuestionStat, type QuestionType, type SessionKind, type SourceFile } from '../db/types';
-import { batchUpdateQuestions, deleteBank, deletePaper, deleteQuestions, deleteSourceFile, descendantChapterIds, renameTag, toggleStar } from '../db/repo';
+import { batchUpdateQuestions, clearStagedMedia, deleteBank, deletePaper, deleteQuestions, deleteSourceFile, descendantChapterIds, renameTag, toggleStar } from '../db/repo';
 import { isReviewDue } from '../core/stats';
 import { computeKnowledgeDiagnostics, parseAnalysisSections } from '../core/analysis';
 import { triggerFeedback } from '../core/feedback';
@@ -59,7 +59,7 @@ const PAGE = 100;
 
 export function BankPage({ bankId }: { bankId: string }) {
   const { navigate, prefs } = useUI();
-  const bank = useLiveQuery(() => db.banks.get(bankId), [bankId]);
+  const bank = useLiveQuery(async () => (await db.banks.get(bankId)) ?? null, [bankId]);
   const data = useLiveQuery(async () => {
     const [questions, chapters, stats, papers, sessions, sourceFiles] = await Promise.all([
       db.questions.where('bankId').equals(bankId).toArray(),
@@ -162,10 +162,10 @@ export function BankPage({ bankId }: { bankId: string }) {
     });
   }, [questions, chapters, chapter, fileFilter, debouncedSearch, typeFilter, statusFilter, tagFilter, qmap, data?.stats]);
 
-  if (bank === undefined || !data) return <div className="p-8 text-sm text-muted">加载中…</div>;
   if (bank === null) {
     return <EmptyState title="题库不存在" action={<Button onClick={() => navigate({ name: 'home' })}>返回</Button>} />;
   }
+  if (bank === undefined || !data) return <div className="p-8 text-sm text-muted">加载中…</div>;
 
   const selIds = Array.from(selected);
   const allSelected = filtered.length > 0 && filtered.every((q) => selected.has(q.id));
@@ -189,7 +189,9 @@ export function BankPage({ bankId }: { bankId: string }) {
   };
 
   const startSelected = async (kind: SessionKind) => {
-    const s = await startListSession(bankId, selectedUnits(), `${bank.name} · 所选 ${selectedUnits().length} 题`, prefs.shuffleOptions, kind);
+    const ids = selectedUnits();
+    if (!ids.length) return toast('所选项目中没有可作答的题目', 'bad');
+    const s = await startListSession(bankId, ids, `${bank.name} · 所选 ${ids.length} 题`, prefs.shuffleOptions, kind);
     if (s) navigate({ name: 'session', sessionId: s.id });
   };
 
@@ -419,7 +421,15 @@ export function BankPage({ bankId }: { bankId: string }) {
                 <Button size="sm" onClick={() => startSelected('memorize')}>
                   背所选
                 </Button>
-                <Button size="sm" icon={<ClipboardList size={14} />} onClick={() => setPaperModal({ open: true, paper: null, ids: selectedUnits() })}>
+                <Button
+                  size="sm"
+                  icon={<ClipboardList size={14} />}
+                  onClick={() => {
+                    const ids = selectedUnits();
+                    if (!ids.length) return toast('所选项目中没有可加入套卷的题目', 'bad');
+                    setPaperModal({ open: true, paper: null, ids });
+                  }}
+                >
                   组成套卷
                 </Button>
                 <Button size="sm" onClick={() => setMoveOpen(true)}>
@@ -813,6 +823,7 @@ function FilesTab({
       if (addedFiles > 0) toast(`已向「${bankName}」追加 ${addedFiles} 个文件（共 ${addedQuestions} 题）`, 'ok');
       if (errors.length) toast(errors[0], 'bad');
     } finally {
+      clearStagedMedia();
       setBusyLabel(null);
     }
   };
@@ -1084,7 +1095,7 @@ function PapersTab({
       {papers.map((p) => {
         const rounds = sessions.filter((s) => s.paperId === p.id && s.status === 'finished');
         const draft = sessions.find((s) => s.paperId === p.id && s.status === 'active');
-        const full = p.items.reduce((a, i) => a + i.score, 0);
+        const full = +p.items.reduce((a, i) => a + i.score, 0).toFixed(2);
         const best = rounds.reduce((m, s) => Math.max(m, s.result?.score ?? 0), 0);
         const last = rounds.sort((a, b) => b.round - a.round)[0];
         return (

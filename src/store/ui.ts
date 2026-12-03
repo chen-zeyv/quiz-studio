@@ -72,7 +72,12 @@ export const useUI = create<UIState>()(
         soundEffects: true,
       },
       navigate: (r) => {
-        set((s) => ({ route: r, history: [...s.history.slice(-30), s.route] }));
+        const cur = get().route;
+        if (JSON.stringify(cur) === JSON.stringify(r)) return;
+        set((s) => ({
+          route: r,
+          history: r.name === 'home' ? [] : [...s.history.slice(-30), s.route],
+        }));
         if (typeof window !== 'undefined' && r.name !== 'home') {
           try {
             window.history.pushState({ quizRoute: r.name }, '');

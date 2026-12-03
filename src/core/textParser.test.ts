@@ -469,6 +469,23 @@ B. 乙`,
       expect(detached.get(4)?.answer).toBe('d');
       expect(detached.get(5)?.answer).toBe('对');
     });
+
+    it('支持空括号外小写字母答案（）b、分离答案区全角题号与带空格的 Excel 选项列头', () => {
+      const lowerAfterEmpty = parseQuestionText('1. 题干说明（）b。\nA. 甲\nB. 乙');
+      expect(lowerAfterEmpty.warnings).toEqual([]);
+      expect(lowerAfterEmpty.items[0]).toMatchObject({ stem: '题干说明（　）。', answer: ['1'] });
+
+      const fwDetached = parseDetachedAnswers('１－２ AB\n第３题 错');
+      expect(fwDetached.get(1)?.answer).toBe('A');
+      expect(fwDetached.get(2)?.answer).toBe('B');
+      expect(fwDetached.get(3)?.answer).toBe('错');
+
+      const [excelRow] = rowsToParsed([
+        { 题型: '单选', 题干: '表头带空格测试', '选项 A': '甲', 'Option B': '乙', 答案: 'B' },
+      ]);
+      expect(excelRow.options).toEqual(['甲', '乙']);
+      expect(excelRow.answer).toEqual(['1']);
+    });
   });
 });
 
