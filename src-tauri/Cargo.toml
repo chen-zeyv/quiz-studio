@@ -1,6 +1,6 @@
 [package]
 name = "quiz-studio"
-version = "0.1.0"
+version = "0.1.14"
 description = "刷题工作台 Quiz Studio"
 authors = ["Quiz Studio"]
 edition = "2021"
