@@ -81,12 +81,34 @@ export async function deleteBank(id: string) {
 }
 
 /** 删除题库内的某个来源文件记录，可选是否一并删除其导入的题目与关联套卷（原子事务） */
+/** 从进行中的会话中剔除已删除题目，避免断点续刷撞上“本题已删除”空页 */
+async function pruneActiveSessions(bankIds: string[], delSet: Set<string>, t: number): Promise<{ id: string; entity: TombstoneEntity }[]> {
+  if (!bankIds.length || !delSet.size) return [];
+  const sessions = await db.sessions.where('bankId').anyOf(bankIds).filter((s) => s.status === 'active').toArray();
+  const toPut: Session[] = [];
+  const toDel: string[] = [];
+  for (const s of sessions) {
+    if (!s.questionIds.some((id) => delSet.has(id))) continue;
+    const kept = s.questionIds.filter((id) => !delSet.has(id));
+    if (!kept.length) {
+      toDel.push(s.id);
+      continue;
+    }
+    const curId = s.questionIds[s.current];
+    const nextIdx = curId && !delSet.has(curId) ? kept.indexOf(curId) : Math.min(s.current, kept.length - 1);
+    toPut.push({ ...s, questionIds: kept, current: Math.max(0, nextIdx), updatedAt: t });
+  }
+  if (toPut.length) await db.sessions.bulkPut(toPut);
+  if (toDel.length) await db.sessions.bulkDelete(toDel);
+  return toDel.map((id) => ({ id, entity: 'session' }));
+}
+
 export async function deleteSourceFile(fileId: string, deleteRelatedQuestions: boolean) {
   let deletedIds: string[] = [];
   const t = now();
   await db.transaction(
     'rw',
-    [db.sourceFiles, db.questions, db.stats, db.attempts, db.papers, db.tombstones],
+    [db.sourceFiles, db.questions, db.stats, db.attempts, db.papers, db.sessions, db.tombstones],
     async () => {
       const sf = await db.sourceFiles.get(fileId);
       if (!sf) return;
@@ -111,6 +133,7 @@ export async function deleteSourceFile(fileId: string, deleteRelatedQuestions: b
           .filter((p) => p.items.some((it) => delSet.has(it.questionId)))
           .map((p) => ({ ...p, items: p.items.filter((it) => !delSet.has(it.questionId)), updatedAt: t }));
         if (changedPapers.length) await db.papers.bulkPut(changedPapers);
+        tombs.push(...(await pruneActiveSessions([sf.bankId], delSet, t)));
       } else if (ids.length) {
         await db.questions.bulkPut(qs.map((q) => ({ ...q, sourceFileId: null, updatedAt: t })));
       }
@@ -256,11 +279,11 @@ export function autoAllowShuffle(q: Pick<Question, 'options'>): boolean {
   return !shouldLockOrder(q.options);
 }
 
-/** 删除题目并级联清理子题、统计、作答记录、套卷引用与孤儿图片 */
+/** 删除题目并级联清理子题、统计、作答记录、套卷引用、进行中会话与孤儿图片 */
 export async function deleteQuestions(ids: string[]) {
   if (!ids.length) return;
   const t = now();
-  await db.transaction('rw', [db.questions, db.stats, db.attempts, db.papers, db.sourceFiles, db.tombstones], async () => {
+  await db.transaction('rw', [db.questions, db.stats, db.attempts, db.papers, db.sessions, db.sourceFiles, db.tombstones], async () => {
     const targets = (await db.questions.bulkGet(ids)).filter((q): q is Question => !!q);
     const children = await db.questions.where('parentId').anyOf(ids).toArray();
     const allQs = [...targets, ...children];
@@ -272,16 +295,18 @@ export async function deleteQuestions(ids: string[]) {
     await db.questions.bulkDelete(allIds);
     await db.stats.bulkDelete(allIds);
     await db.attempts.where('questionId').anyOf(allIds).delete();
-    await putTombstones(allIds.map((qid) => ({ id: qid, entity: 'question' })), t);
+    const tombs: { id: string; entity: TombstoneEntity }[] = allIds.map((qid) => ({ id: qid, entity: 'question' }));
 
-    // 同步清理套卷中的已删题引用
+    // 同步清理套卷与进行中会话的已删题引用
     if (bankIds.length) {
       const papers = await db.papers.where('bankId').anyOf(bankIds).toArray();
       const changed = papers
         .filter((p) => p.items.some((it) => delSet.has(it.questionId)))
         .map((p) => ({ ...p, items: p.items.filter((it) => !delSet.has(it.questionId)), updatedAt: t }));
       if (changed.length) await db.papers.bulkPut(changed);
+      tombs.push(...(await pruneActiveSessions(bankIds, delSet, t)));
     }
+    await putTombstones(tombs, t);
 
     // 同步更新来源文件的题数统计
     for (const sfId of sfIds) {
@@ -476,11 +501,16 @@ export async function putMedia(file: Blob): Promise<string> {
   return hash;
 }
 
-const MAX_MEDIA_URLS = 150;
+const MAX_MEDIA_URLS = 400;
 const mediaUrlCache = new Map<string, string>();
 export async function mediaUrl(hash: string): Promise<string | null> {
   const cached = mediaUrlCache.get(hash);
-  if (cached) return cached;
+  if (cached) {
+    // LRU 刷新访问顺序，避免活跃图片被提前回收
+    mediaUrlCache.delete(hash);
+    mediaUrlCache.set(hash, cached);
+    return cached;
+  }
   const staged = stagedMediaMap.get(hash);
   const blob = staged ?? (await db.media.get(hash))?.blob;
   if (!blob) return null;

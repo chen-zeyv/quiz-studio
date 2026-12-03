@@ -5,7 +5,7 @@ import { QUESTION_TYPE_LABEL, type Bank, type Question } from '../db/types';
 import { startListSession } from '../db/sessionService';
 import { triggerFeedback } from '../core/feedback';
 import { useUI, type Route } from '../store/ui';
-import { Badge, Button, IconButton, Kbd, cx } from './ui';
+import { Badge, Button, IconButton, Kbd, cx, useModalLayer } from './ui';
 
 interface SearchData {
   banks: Bank[];
@@ -64,17 +64,7 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
     })();
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, onClose]);
+  useModalLayer(open, onClose);
 
   const kw = debouncedQuery.trim();
   const results = useMemo(() => {
@@ -303,14 +293,22 @@ export function CommandSearch({ open, onClose }: { open: boolean; onClose: () =>
           )}
         </div>
 
-        {results.questions.length > 0 && (
-          <div className="flex items-center justify-between border-t border-line bg-bg/60 px-4 py-2.5">
-            <span className="text-xs text-muted tabular-nums">匹配 {results.questions.length} 题</span>
-            <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={practiceMatched}>
-              刷匹配题目（{results.questions.filter((q) => q.bankId === results.questions[0].bankId).length}）
-            </Button>
-          </div>
-        )}
+        {results.questions.length > 0 && (() => {
+          const firstBankId = results.questions[0].bankId;
+          const firstBankName = data?.bankMap.get(firstBankId)?.name ?? '题库';
+          const firstBankCount = results.questions.filter((q) => q.bankId === firstBankId).length;
+          const multiBank = firstBankCount < results.questions.length;
+          return (
+            <div className="flex items-center justify-between gap-2 border-t border-line bg-bg/60 px-4 py-2.5">
+              <span className="truncate text-xs text-muted tabular-nums">
+                匹配 {results.questions.length} 题{multiBank ? `（跨多库，将练习「${firstBankName}」）` : ''}
+              </span>
+              <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={practiceMatched}>
+                {multiBank ? `刷「${firstBankName}」（${firstBankCount}）` : `刷匹配题目（${firstBankCount}）`}
+              </Button>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

@@ -6,7 +6,7 @@ import { db } from './db/schema';
 import { applySwUpdate, subscribeSwUpdate } from './pwa';
 import { triggerFeedback } from './core/feedback';
 import { getPlatform } from './core/platform';
-import { Button, DialogHost, Toaster, cx } from './components/ui';
+import { Button, DialogHost, Toaster, cx, hasOpenModal, shouldIgnorePopState } from './components/ui';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CommandSearch } from './components/CommandSearch';
 import { HomePage } from './pages/HomePage';
@@ -270,13 +270,10 @@ export function App() {
     };
   }, [navigate, queueImportFiles]);
 
-  // 安卓系统返回键 / 手势返回与浏览器后退同步：优先关闭弹窗，再逐级返回上一页，避免直接退回桌面
+  // 安卓系统返回键 / 手势返回与浏览器后退同步：弹窗栈已自带 history 记录，此处仅处理非弹窗页面返回
   useEffect(() => {
     const onPop = () => {
-      if (document.querySelector('[role="dialog"]')) {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        return;
-      }
+      if (shouldIgnorePopState() || hasOpenModal()) return;
       const st = useUI.getState();
       if (st.route.name !== 'home') {
         st.back();

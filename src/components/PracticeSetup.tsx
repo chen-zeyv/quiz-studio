@@ -51,13 +51,15 @@ export function PracticeSetup({
     if (!open) return;
     setKind(initialKind);
     setChapterId(initialChapterId ?? '');
+    setTypes([]);
+    setTags([]);
     setLimit(initialKind === 'exam' ? 50 : 0);
     setCustomLimit(false);
     setDuration(60);
     setCustomDuration(false);
     setOrder(initialKind === 'exam' ? 'random' : prefs.defaultOrder);
     setAdvancedOpen(false);
-  }, [open, initialKind, initialChapterId, prefs.defaultOrder]);
+  }, [open, bankId, initialKind, initialChapterId, prefs.defaultOrder]);
 
   const data = useLiveQuery(async () => {
     const [questions, chapters, stats] = await Promise.all([

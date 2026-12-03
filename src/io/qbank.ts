@@ -117,9 +117,21 @@ export async function exportJson(bankIds: string[], includeProgress = true): Pro
   return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
 }
 
-/** 导出为可读且可重新导入的 Markdown 题库文本 */
+/** 导出为可读且可重新导入的 Markdown 题库文本（内嵌图片为 Base64 Data URL，外部阅读器可直接看图） */
 export async function exportMarkdown(bankIds: string[]): Promise<Blob> {
-  const { data } = await collectData(bankIds, false);
+  const { data, media } = await collectData(bankIds, false);
+  const dataUrls = new Map<string, string>();
+  await Promise.all(
+    media.map(async (m) => {
+      try {
+        const b64 = await blobToBase64(m.blob);
+        dataUrls.set(m.hash, `data:${m.mime || 'image/png'};base64,${b64}`);
+      } catch {
+        // 转换失败时保留原引用
+      }
+    }),
+  );
+  const inlineMedia = (s: string) => s.replace(MEDIA_REF, (raw, hash: string) => dataUrls.get(hash) ?? raw);
   const lines: string[] = [];
 
   for (const bank of data.banks) {
@@ -140,9 +152,9 @@ export async function exportMarkdown(bankIds: string[]): Promise<Blob> {
     let num = 0;
     const formatOne = (q: Question, prefix: string) => {
       const typeTag = QUESTION_TYPE_LABEL[q.type].replace(/题$/, '');
-      lines.push(`${prefix}[${typeTag}] ${q.stem}`);
+      lines.push(`${prefix}[${typeTag}] ${inlineMedia(q.stem)}`);
       if (q.type === 'single' || q.type === 'multiple') {
-        q.options.forEach((o, i) => lines.push(`${letterOf(i)}. ${o.text}`));
+        q.options.forEach((o, i) => lines.push(`${letterOf(i)}. ${inlineMedia(o.text)}`));
         const ansLetters = q.options
           .map((o, i) => (q.answer.includes(o.id) ? letterOf(i) : null))
           .filter(Boolean)
@@ -153,9 +165,9 @@ export async function exportMarkdown(bankIds: string[]): Promise<Blob> {
       } else if (q.type === 'fill') {
         if (q.answer.length) lines.push(`答案：${q.answer.join('；')}`);
       } else if (q.type === 'subjective') {
-        if (q.answer[0]) lines.push(`答案：${q.answer[0]}`);
+        if (q.answer[0]) lines.push(`答案：${inlineMedia(q.answer[0])}`);
       }
-      if (q.analysis.trim()) lines.push(`解析：${q.analysis.trim()}`);
+      if (q.analysis.trim()) lines.push(`解析：${inlineMedia(q.analysis.trim())}`);
       if (q.tags.length) lines.push(`标签：${q.tags.join(', ')}`);
       if (q.difficulty !== 3) lines.push(`难度：${q.difficulty}`);
     };

@@ -136,8 +136,75 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
   );
 }
 
-/** 全局弹窗栈：嵌套弹窗时仅最顶层响应 Esc，避免误关底层编辑弹窗 */
-const modalStack: symbol[] = [];
+/** 全局弹窗栈：嵌套弹窗时仅最顶层响应 Esc 与安卓/浏览器返回键，且不会多退一级页面 */
+interface ModalEntry {
+  id: symbol;
+  onClose: () => void;
+  hasHistory: boolean;
+}
+const modalStack: ModalEntry[] = [];
+let ignorePopCount = 0;
+
+export function hasOpenModal(): boolean {
+  return modalStack.length > 0;
+}
+
+export function shouldIgnorePopState(): boolean {
+  if (ignorePopCount > 0) {
+    ignorePopCount--;
+    return true;
+  }
+  return false;
+}
+
+export function useModalLayer(open: boolean, onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    let hasHistory = false;
+    try {
+      window.history.pushState({ ...(window.history.state ?? {}), __qsModal: true }, '');
+      hasHistory = true;
+    } catch {
+      // 某些受限环境不支持 pushState 时静默降级
+    }
+    const entry: ModalEntry = { id: Symbol('modal'), onClose: () => onCloseRef.current(), hasHistory };
+    modalStack.push(entry);
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1]?.id === entry.id) {
+        e.preventDefault();
+        e.stopPropagation();
+        entry.onClose();
+      }
+    };
+    const onPop = () => {
+      if (modalStack[modalStack.length - 1]?.id === entry.id) {
+        entry.hasHistory = false;
+        entry.onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('popstate', onPop);
+      const idx = modalStack.findIndex((x) => x.id === entry.id);
+      if (idx >= 0) modalStack.splice(idx, 1);
+      if (entry.hasHistory) {
+        entry.hasHistory = false;
+        ignorePopCount++;
+        try {
+          window.history.back();
+        } catch {
+          ignorePopCount = Math.max(0, ignorePopCount - 1);
+        }
+      }
+    };
+  }, [open]);
+}
 
 /** 双端自适应弹窗：桌面端居中，移动端默认底部抽屉；placement='top' 用于短输入弹窗，避免软键盘遮挡 */
 export function Modal({
@@ -158,26 +225,7 @@ export function Modal({
   placement?: 'sheet' | 'top';
 }) {
   const [kbOffset, setKbOffset] = useState(0);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    const id = Symbol('modal');
-    modalStack.push(id);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) {
-        e.stopPropagation();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      const idx = modalStack.lastIndexOf(id);
-      if (idx >= 0) modalStack.splice(idx, 1);
-    };
-  }, [open]);
+  useModalLayer(open, onClose);
 
   useEffect(() => {
     if (!open || typeof window === 'undefined' || !window.visualViewport) return;

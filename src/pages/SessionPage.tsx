@@ -144,6 +144,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [graduatedQid, setGraduatedQid] = useState<string | null>(null);
   const [cardFilter, setCardFilter] = useState<'all' | 'todo' | 'flagged'>('all');
   const [focusedOpt, setFocusedOpt] = useState<number | null>(null);
+  const [multiConfirmOnce, setMultiConfirmOnce] = useState(false);
 
   const sRef = useRef<Session | null>(null);
   sRef.current = s;
@@ -228,7 +229,18 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     setFocusedOpt(null);
+    setMultiConfirmOnce(false);
   }, [qid, reveal]);
+
+  // 桌面端切到未提交的填空题时自动聚焦第 1 空，实现纯键盘作答
+  useEffect(() => {
+    if (!q || q.type !== 'fill' || reveal || paused || editing || getPlatform().isTouch) return;
+    const t = window.setTimeout(() => {
+      const el = document.querySelector<HTMLInputElement>('input[data-fill-index="0"]');
+      if (el && !el.disabled) el.focus();
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [qid, q?.type, reveal, paused, editing]);
 
   // ── 移动端刷题/背题/模考期间保持屏幕常亮（暂停或切到后台自动释放） ──
   useEffect(() => {
@@ -301,7 +313,9 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     [update, accrueTime, clearAutoNext],
   );
 
-  const setAnswer = (r: string[]) => {
+  const setAnswer = (r: string[], fromKeyboard = false) => {
+    setMultiConfirmOnce(false);
+    if (!fromKeyboard) setFocusedOpt(null);
     update((cur) => ({ ...cur, answers: { ...cur.answers, [qid]: r } }));
     if (!isExam && !isMemorize && !submitted && prefs.instantSubmit && q && (q.type === 'single' || q.type === 'judge') && r.length > 0) {
       void submit(r);
@@ -503,8 +517,22 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     const target = e.target as HTMLElement;
     const typing = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
     if (typing) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        target.blur();
+        return;
+      }
       if (e.key === 'Enter' && (target.tagName === 'INPUT' || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
+        // 多空填空题按 Enter 依次跳下一空，最后一空再按 Enter 直接提交
+        if (target.tagName === 'INPUT' && target.dataset.fillIndex !== undefined && !e.ctrlKey && !e.metaKey) {
+          const nextIdx = Number(target.dataset.fillIndex) + 1;
+          const nextEl = document.querySelector<HTMLInputElement>(`input[data-fill-index="${nextIdx}"]`);
+          if (nextEl && !nextEl.disabled) {
+            nextEl.focus();
+            return;
+          }
+        }
         if (!isExam && !isMemorize && !submitted) submit();
         else goTo(idx + 1);
       }
@@ -534,14 +562,14 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       if (choice && optIndex < order.length) {
         const id = order[optIndex];
         setFocusedOpt(optIndex);
-        if (q.type === 'multiple') setAnswer(response.includes(id) ? response.filter((r) => r !== id) : [...response, id]);
-        else setAnswer([id]);
+        if (q.type === 'multiple') setAnswer(response.includes(id) ? response.filter((r) => r !== id) : [...response, id], true);
+        else setAnswer([id], true);
         e.preventDefault();
         return;
       }
       if (q.type === 'judge' && optIndex < 2) {
         setFocusedOpt(optIndex);
-        setAnswer([optIndex === 0 ? 'true' : 'false']);
+        setAnswer([optIndex === 0 ? 'true' : 'false'], true);
         e.preventDefault();
         return;
       }
@@ -576,20 +604,32 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         goTo(idx + 1);
         break;
       case 'Enter':
-        if (canPick && focusedOpt !== null && focusedOpt < optCount) {
-          const val = valueAt(focusedOpt);
-          if (q.type === 'multiple') {
-            if (response.length === 0) {
-              setAnswer([val]);
+        if (canPick && q.type === 'multiple') {
+          if (response.length === 0) {
+            if (focusedOpt !== null && focusedOpt < optCount) {
+              setAnswer([valueAt(focusedOpt)], true);
+              toast('已选中当前项；多选题用 空格 勾选更多，选完按 Enter 提交');
             } else if (!isExam && !isMemorize && !submitted) {
               void submit();
-            } else if (idx < s.questionIds.length - 1) {
-              goTo(idx + 1);
             }
           } else if (!isExam && !isMemorize && !submitted) {
+            // 多选题仅选 1 项时防误交漏选保护：再按一次 Enter 才正式提交
+            if (response.length === 1 && !multiConfirmOnce) {
+              setMultiConfirmOnce(true);
+              triggerFeedback('tap');
+              toast('多选题当前仅选了 1 项：按 空格 可继续勾选，再按一次 Enter 确认提交');
+            } else {
+              void submit();
+            }
+          } else if (idx < s.questionIds.length - 1) {
+            goTo(idx + 1);
+          }
+        } else if (canPick && focusedOpt !== null && focusedOpt < optCount) {
+          const val = valueAt(focusedOpt);
+          if (!isExam && !isMemorize && !submitted) {
             void submit([val]);
           } else {
-            if (response[0] !== val) setAnswer([val]);
+            if (response[0] !== val) setAnswer([val], true);
             else if (idx < s.questionIds.length - 1) goTo(idx + 1);
           }
         } else if (!isExam && !isMemorize && !submitted) {
@@ -603,8 +643,8 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
       case ' ':
         if (canPick && focusedOpt !== null && focusedOpt < optCount) {
           const val = valueAt(focusedOpt);
-          if (q.type === 'multiple') setAnswer(response.includes(val) ? response.filter((r) => r !== val) : [...response, val]);
-          else setAnswer([val]);
+          if (q.type === 'multiple') setAnswer(response.includes(val) ? response.filter((r) => r !== val) : [...response, val], true);
+          else setAnswer([val], true);
           e.preventDefault();
           return;
         }
@@ -1149,9 +1189,11 @@ function NotePanel({ questionId, bankId, note }: { questionId: string; bankId: s
   textRef.current = text;
 
   useEffect(() => {
-    setText(note);
-    savedRef.current = note;
-    setSaveState('idle');
+    if (note !== savedRef.current) {
+      setText(note);
+      savedRef.current = note;
+      setSaveState('idle');
+    }
   }, [note]);
 
   useEffect(() => {
