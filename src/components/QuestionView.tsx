@@ -28,6 +28,8 @@ export interface QuestionViewProps {
   compactMemorize?: boolean;
   /** 切题方向，用于左右滑入微动效 */
   slideDir?: 'next' | 'prev';
+  /** 键盘上下键当前高亮的选项索引（从 0 开始） */
+  focusedIndex?: number | null;
   disabled?: boolean;
   eliminated?: Set<string>;
   onToggleEliminate?: (optionId: string) => void;
@@ -78,6 +80,7 @@ export const QuestionView = memo(function QuestionView({
   analysisDefaultOpen = true,
   compactMemorize = false,
   slideDir = 'next',
+  focusedIndex = null,
   disabled,
   eliminated,
   onToggleEliminate,
@@ -96,6 +99,12 @@ export const QuestionView = memo(function QuestionView({
   useEffect(() => {
     setShowFullInCompact(false);
   }, [q.id, compactMemorize]);
+
+  useEffect(() => {
+    if (focusedIndex === null || focusedIndex === undefined || reveal) return;
+    const el = document.querySelector(`[data-qv-id="${q.id}"][data-opt-index="${focusedIndex}"]`);
+    if (el instanceof HTMLElement) el.scrollIntoView({ block: 'nearest' });
+  }, [focusedIndex, q.id, reveal]);
 
   // ── 乱序字母对照映射（原序字母 → 当前显示字母） ──
   const displayedOptions = useMemo(() => orderedOptions(q, order), [q, order]);
@@ -179,6 +188,7 @@ export const QuestionView = memo(function QuestionView({
             const selected = response.includes(o.id);
             const isAnswer = q.answer.includes(o.id);
             const elim = eliminated?.has(o.id) && !reveal;
+            const focused = !reveal && !locked && focusedIndex === i;
             const origIdx = shuffleMapping?.origIndexOf.get(o.id);
             let state = 'border-line bg-surface hover:border-primary/40 hover:bg-bg/50';
             if (selected && !reveal) state = 'border-primary bg-primary-soft/75 ring-2 ring-primary/15';
@@ -190,6 +200,8 @@ export const QuestionView = memo(function QuestionView({
                 key={o.id}
                 role="button"
                 tabIndex={-1}
+                data-qv-id={q.id}
+                data-opt-index={i}
                 data-locked={locked ? 'true' : 'false'}
                 style={{ '--opt-i': i } as React.CSSProperties}
                 onClick={() => pick(o.id)}
@@ -202,6 +214,7 @@ export const QuestionView = memo(function QuestionView({
                   'option-item group relative flex min-h-[54px] items-center gap-3.5 rounded-2xl border px-4 py-3.5',
                   !locked && 'cursor-pointer',
                   state,
+                  focused && 'border-primary ring-2 ring-primary/45 ring-offset-1 ring-offset-surface',
                   celebrate && reveal && isAnswer && selected && 'option-ok-pulse',
                   elim && 'option-eliminated',
                 )}
@@ -267,10 +280,13 @@ export const QuestionView = memo(function QuestionView({
           ].map(([v, label, mark], i) => {
             const selected = response[0] === v;
             const isAnswer = q.answer[0] === v;
+            const focused = !reveal && !locked && focusedIndex === i;
             return (
               <button
                 key={v}
                 type="button"
+                data-qv-id={q.id}
+                data-opt-index={i}
                 disabled={locked}
                 onClick={() => pick(v)}
                 className={cx(
@@ -279,6 +295,7 @@ export const QuestionView = memo(function QuestionView({
                   reveal && isAnswer && 'border-ok bg-ok-soft text-ok',
                   reveal && selected && !isAnswer && 'border-bad bg-bad-soft text-bad',
                   !selected && !(reveal && isAnswer) && 'border-line hover:bg-surface2',
+                  focused && 'border-primary ring-2 ring-primary/45 ring-offset-1 ring-offset-surface',
                 )}
               >
                 <span className="hidden text-xs text-muted sm:inline">{i + 1}</span> {mark} {label}
@@ -361,13 +378,13 @@ export const QuestionView = memo(function QuestionView({
                   ['partial', '部分正确', 'warn'],
                   ['wrong', '没答出', 'bad'],
                 ] as const
-              ).map(([g, label, tone]) => (
+              ).map(([g, label, tone], i) => (
                 <button
                   key={g}
                   type="button"
                   onClick={() => onSelfGrade(g)}
                   className={cx(
-                    'rounded-full border px-3 py-1 text-sm transition',
+                    'inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm transition',
                     selfGrade === g
                       ? tone === 'ok'
                         ? 'border-ok bg-ok text-white'
@@ -377,6 +394,7 @@ export const QuestionView = memo(function QuestionView({
                       : 'border-line hover:bg-surface2',
                   )}
                 >
+                  <span className="hidden text-xs opacity-70 sm:inline">{i + 1}</span>
                   {label}
                 </button>
               ))}

@@ -357,7 +357,7 @@ export function DialogHost() {
       footer={
         <>
           <Button onClick={() => close(req.kind === 'prompt' ? null : false)}>取消</Button>
-          <Button variant={req.danger ? 'danger' : 'primary'} onClick={ok}>
+          <Button variant={req.danger ? 'danger' : 'primary'} autoFocus={req.kind === 'confirm' && !req.danger} onClick={ok}>
             {req.okText ?? '确定'}
           </Button>
         </>

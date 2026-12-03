@@ -143,6 +143,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [autoNextPending, setAutoNextPending] = useState(false);
   const [graduatedQid, setGraduatedQid] = useState<string | null>(null);
   const [cardFilter, setCardFilter] = useState<'all' | 'todo' | 'flagged'>('all');
+  const [focusedOpt, setFocusedOpt] = useState<number | null>(null);
 
   const sRef = useRef<Session | null>(null);
   sRef.current = s;
@@ -224,6 +225,10 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const submitted = !!(s && s.submitted[qid]);
   const reveal = isMemorize || (!isExam && submitted);
   const response = s?.answers[qid] ?? [];
+
+  useEffect(() => {
+    setFocusedOpt(null);
+  }, [qid, reveal]);
 
   // ── 移动端刷题/背题/模考期间保持屏幕常亮（暂停或切到后台自动释放） ──
   useEffect(() => {
@@ -509,26 +514,61 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     const key = e.key;
     const choice = q.type === 'single' || q.type === 'multiple';
     const order = s.optionOrders[qid] ?? q.options.map((o) => o.id);
+    const optCount = choice ? order.length : q.type === 'judge' ? 2 : 0;
+    const canPick = !reveal && !(isExam && s.status !== 'active') && optCount > 0;
+
+    // 主观题翻开参考答案后支持 1/2/3 快捷自评
+    if (q.type === 'subjective' && reveal && !isExam && !isMemorize && /^[1-3]$/.test(key)) {
+      const grades: SelfGrade[] = ['right', 'partial', 'wrong'];
+      void onSelfGrade(grades[Number(key) - 1]);
+      e.preventDefault();
+      return;
+    }
+
     let optIndex = -1;
     if (/^[1-9]$/.test(key)) optIndex = Number(key) - 1;
     else if (choice && /^[a-hA-H]$/.test(key) && !['e', 'E', 'g', 'G', 's', 'S', 'u', 'U'].includes(key)) {
       optIndex = key.toUpperCase().charCodeAt(0) - 65;
     }
-    if (optIndex >= 0 && !reveal && !(isExam && s.status !== 'active')) {
+    if (optIndex >= 0 && canPick) {
       if (choice && optIndex < order.length) {
         const id = order[optIndex];
+        setFocusedOpt(optIndex);
         if (q.type === 'multiple') setAnswer(response.includes(id) ? response.filter((r) => r !== id) : [...response, id]);
         else setAnswer([id]);
         e.preventDefault();
         return;
       }
       if (q.type === 'judge' && optIndex < 2) {
+        setFocusedOpt(optIndex);
         setAnswer([optIndex === 0 ? 'true' : 'false']);
         e.preventDefault();
         return;
       }
     }
+    const valueAt = (i: number) => (choice ? order[i] : i === 0 ? 'true' : 'false');
+    const currentSelectedIdx = (): number => {
+      if (q.type === 'judge') return response[0] === 'true' ? 0 : response[0] === 'false' ? 1 : -1;
+      if (choice && response.length > 0) return order.indexOf(response[response.length - 1]);
+      return -1;
+    };
     switch (key) {
+      case 'ArrowDown': {
+        if (!canPick) return;
+        const base = focusedOpt !== null ? focusedOpt : currentSelectedIdx();
+        const next = base < 0 ? 0 : (base + 1) % optCount;
+        setFocusedOpt(next);
+        triggerFeedback('tap');
+        break;
+      }
+      case 'ArrowUp': {
+        if (!canPick) return;
+        const base = focusedOpt !== null ? focusedOpt : currentSelectedIdx();
+        const next = base < 0 ? optCount - 1 : (base - 1 + optCount) % optCount;
+        setFocusedOpt(next);
+        triggerFeedback('tap');
+        break;
+      }
       case 'ArrowLeft':
         goTo(idx - 1);
         break;
@@ -536,10 +576,38 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         goTo(idx + 1);
         break;
       case 'Enter':
-        if (!isExam && !isMemorize && !submitted) submit();
-        else if (idx < s.questionIds.length - 1) goTo(idx + 1);
+        if (canPick && focusedOpt !== null && focusedOpt < optCount) {
+          const val = valueAt(focusedOpt);
+          if (q.type === 'multiple') {
+            if (response.length === 0) {
+              setAnswer([val]);
+            } else if (!isExam && !isMemorize && !submitted) {
+              void submit();
+            } else if (idx < s.questionIds.length - 1) {
+              goTo(idx + 1);
+            }
+          } else if (!isExam && !isMemorize && !submitted) {
+            void submit([val]);
+          } else {
+            if (response[0] !== val) setAnswer([val]);
+            else if (idx < s.questionIds.length - 1) goTo(idx + 1);
+          }
+        } else if (!isExam && !isMemorize && !submitted) {
+          void submit();
+        } else if (idx < s.questionIds.length - 1) {
+          goTo(idx + 1);
+        } else if (!isExam) {
+          void finish(false);
+        }
         break;
       case ' ':
+        if (canPick && focusedOpt !== null && focusedOpt < optCount) {
+          const val = valueAt(focusedOpt);
+          if (q.type === 'multiple') setAnswer(response.includes(val) ? response.filter((r) => r !== val) : [...response, val]);
+          else setAnswer([val]);
+          e.preventDefault();
+          return;
+        }
         if (isMemorize || (!isExam && submitted && idx < s.questionIds.length - 1)) {
           e.preventDefault();
           goTo(idx + 1);
@@ -808,6 +876,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                 onChange={setAnswer}
                 reveal={reveal}
                 slideDir={slideDir}
+                focusedIndex={focusedOpt}
                 compactMemorize={isMemorize && compactMemorize}
                 analysisDefaultOpen={curGrade ? !curGrade.correct : true}
                 eliminated={elimSet}
@@ -1192,11 +1261,12 @@ function HistoryPanel({ attempts }: { attempts: Attempt[] }) {
 export function ShortcutHelp({ onClose }: { onClose?: () => void }) {
   const mod = getPlatform().modKey;
   const rows: [string, string][] = [
-    ['1-9 / A-D', '选择选项（多于 4 项建议用数字 1-9；判断题 1=对 2=错）'],
-    ['Enter', '提交 / 下一题（填空框内也可用）'],
+    ['↑ / ↓', '上下移动高亮选项（单选 / 多选 / 判断）'],
+    ['Enter', '确认选中并提交 / 下一题（填空框内也可用）'],
+    ['空格', '勾选 / 取消高亮选项（多选）；提交后下一题'],
+    ['1-9 / A-D', '直接选择选项（判断题 1=对 2=错；主观题 1-3 自评）'],
     [`${mod} + Enter`, '在简答输入框中提交'],
     ['← / →', '上一题 / 下一题'],
-    ['空格', '背题或提交后直接下一题'],
     ['S', '收藏 / 取消收藏'],
     ['U', '标记“不确定 / 猜的”'],
     ['E', '原地编辑本题'],
