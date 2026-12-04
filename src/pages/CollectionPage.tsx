@@ -5,6 +5,8 @@ import { db } from '../db/schema';
 import { DEFAULT_GRADING, QUESTION_TYPE_LABEL, type Question } from '../db/types';
 import { removeFromWrongBook, saveNote, toggleStar } from '../db/repo';
 import { startListSession } from '../db/sessionService';
+import { QUESTION_TYPE_ORDER } from '../core/session';
+import { shuffle } from '../core/shuffle';
 import { triggerFeedback } from '../core/feedback';
 import { useUI } from '../store/ui';
 import { QuestionView } from '../components/QuestionView';
@@ -86,10 +88,13 @@ function InlineNoteEditor({ questionId, bankId, note }: { questionId: string; ba
   );
 }
 
+type CollectionSort = 'recent' | 'mostWrong' | 'original' | 'byType' | 'random';
+
 export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
   const { navigate, prefs } = useUI();
   const [bankFilter, setBankFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [sortMode, setSortMode] = useState<CollectionSort>('recent');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [onlyNotes, setOnlyNotes] = useState(false);
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -117,7 +122,7 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
   const list = useMemo(() => {
     if (!data) return [];
     const kw = search.trim().toLowerCase();
-    return data.questions
+    const base = data.questions
       .filter((q) => !bankFilter || q.bankId === bankFilter)
       .filter((q) => kind === 'wrong' || !onlyNotes || !!data.stats.get(q.id)?.note)
       .filter((q) => {
@@ -125,15 +130,37 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
         const note = data.stats.get(q.id)?.note ?? '';
         const hay = [q.stem, q.analysis, note, ...q.tags, ...q.options.map((o) => o.text)].join(' ').toLowerCase();
         return hay.includes(kw);
-      })
-      .sort((a, b) => (data.stats.get(b.id)?.lastAttemptAt ?? 0) - (data.stats.get(a.id)?.lastAttemptAt ?? 0));
-  }, [data, bankFilter, onlyNotes, kind, search]);
+      });
+    if (sortMode === 'random') return shuffle(base);
+    if (sortMode === 'mostWrong') {
+      return base.sort((a, b) => {
+        const sa = data.stats.get(a.id);
+        const sb = data.stats.get(b.id);
+        const wa = (sa?.total ?? 0) - (sa?.correct ?? 0);
+        const wb = (sb?.total ?? 0) - (sb?.correct ?? 0);
+        if (wb !== wa) return wb - wa;
+        return (sb?.lastAttemptAt ?? 0) - (sa?.lastAttemptAt ?? 0);
+      });
+    }
+    if (sortMode === 'original') {
+      return base.sort((a, b) => a.createdAt - b.createdAt);
+    }
+    if (sortMode === 'byType') {
+      const rank = (t: Question['type']) => {
+        const i = QUESTION_TYPE_ORDER.indexOf(t);
+        return i < 0 ? 99 : i;
+      };
+      return base.sort((a, b) => rank(a.type) - rank(b.type) || a.createdAt - b.createdAt);
+    }
+    return base.sort((a, b) => (data.stats.get(b.id)?.lastAttemptAt ?? 0) - (data.stats.get(a.id)?.lastAttemptAt ?? 0));
+  }, [data, bankFilter, onlyNotes, kind, search, sortMode]);
 
   const start = async (memorize: boolean) => {
     if (!list.length) return;
     triggerFeedback('tap');
     const bankId = bankFilter || list[0].bankId;
-    const ids = list.filter((q) => q.bankId === bankId).map((q) => q.id);
+    const rawIds = list.filter((q) => q.bankId === bankId).map((q) => q.id);
+    const ids = sortMode === 'random' ? shuffle(rawIds) : rawIds;
     const bank = data?.banks.find((b) => b.id === bankId);
     const title = `${bank?.name ?? ''} · ${kind === 'wrong' ? '错题本' : '收藏夹'}${memorize ? '背题' : '练习'}`;
     if (!bankFilter && new Set(list.map((q) => q.bankId)).size > 1) toast(`已开始「${bank?.name}」中的 ${ids.length} 题；可在上方切换题库`);
@@ -186,7 +213,7 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
             />
           </div>
           <Select
-            className="min-w-[110px] flex-1 sm:w-44 sm:flex-none"
+            className="min-w-[110px] flex-1 sm:w-40 sm:flex-none"
             value={bankFilter}
             onChange={(e) => {
               setBankFilter(e.target.value);
@@ -199,6 +226,20 @@ export function CollectionPage({ kind }: { kind: 'wrong' | 'starred' }) {
                 {b.name}
               </option>
             ))}
+          </Select>
+          <Select
+            className="min-w-[110px] flex-1 sm:w-36 sm:flex-none"
+            value={sortMode}
+            onChange={(e) => {
+              setSortMode(e.target.value as CollectionSort);
+              setShown(PAGE_SIZE);
+            }}
+          >
+            <option value="recent">最近作答</option>
+            <option value="mostWrong">错得最多</option>
+            <option value="byType">按题型集中</option>
+            <option value="original">原题顺序</option>
+            <option value="random">随机打乱</option>
           </Select>
           {kind === 'starred' && (
             <Button size="sm" className="h-10.5 sm:h-9" variant={onlyNotes ? 'soft' : 'secondary'} icon={<StickyNote size={14} />} onClick={() => setOnlyNotes((v) => !v)}>
