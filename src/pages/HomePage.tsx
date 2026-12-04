@@ -8,6 +8,7 @@ import {
   Clock,
   Flame,
   FolderPlus,
+  GraduationCap,
   LayoutGrid,
   List,
   Play,
@@ -25,6 +26,7 @@ import { triggerFeedback } from '../core/feedback';
 import { useUI } from '../store/ui';
 import { Badge, Button, EmptyState, IconButton, confirmDialog, cx, promptDialog, toast } from '../components/ui';
 import { ProgressAnalyticsCard } from '../components/ProgressChart';
+import { PracticeSetup } from '../components/PracticeSetup';
 import { parseQuestionText } from '../core/textParser';
 import { importParsed } from '../io/convert';
 import { SAMPLE_BANK_NAME, SAMPLE_MARKDOWN } from '../data/sample';
@@ -43,6 +45,7 @@ export function HomePage() {
   const prefs = useUI((s) => s.prefs);
   const lastBackupAt = prefs.lastBackupAt;
   const [bankLayout, setBankLayout] = useState<'list' | 'grid'>('list');
+  const [examBankId, setExamBankId] = useState<string | null>(null);
 
   const banks = useLiveQuery(() => db.banks.orderBy('updatedAt').reverse().toArray(), []);
   const summary = useLiveQuery(async () => {
@@ -361,21 +364,23 @@ export function HomePage() {
                 onClick={() => navigate({ name: 'bank', bankId: b.id })}
                 className="group flex cursor-pointer items-center gap-3.5 py-3.5 transition-colors hover:bg-surface/70"
               >
-                <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
-                  <svg className="h-9 w-9 -rotate-90" viewBox="0 0 36 36">
-                    <circle cx="18" cy="18" r="14" fill="none" stroke="var(--line)" strokeWidth="2.6" />
+                <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+                  <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
+                    <circle cx="22" cy="22" r="18" fill="none" stroke="var(--line)" strokeWidth="2.6" />
                     <circle
-                      cx="18"
-                      cy="18"
-                      r="14"
+                      cx="22"
+                      cy="22"
+                      r="18"
                       fill="none"
                       stroke="var(--primary)"
                       strokeWidth="2.6"
                       strokeLinecap="round"
-                      strokeDasharray={`${(progress / 100) * 87.96} 87.96`}
+                      strokeDasharray={`${(progress / 100) * 113.1} 113.1`}
                     />
                   </svg>
-                  <span className="absolute text-[9px] font-semibold text-muted tabular-nums">{progress}%</span>
+                  <span className={cx('absolute leading-none font-semibold tabular-nums', progress >= 100 ? 'text-[9.5px] tracking-tighter text-primary' : 'text-[10px] text-muted')}>
+                    {progress}%
+                  </span>
                 </div>
 
                 <div className="min-w-0 flex-1">
@@ -399,6 +404,9 @@ export function HomePage() {
                   </Button>
                   <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={!s.count} onClick={() => quickStartBank(b.id, b.name, 'memorize')}>
                     背题
+                  </Button>
+                  <Button size="sm" variant="ghost" className="hidden sm:inline-flex" disabled={!s.count} onClick={() => setExamBankId(b.id)}>
+                    模考
                   </Button>
                 </div>
               </div>
@@ -433,7 +441,7 @@ export function HomePage() {
                   {s.wrong > 0 && <Badge tone="bad">错 {s.wrong}</Badge>}
                   {s.due > 0 && <Badge tone="ok">复 {s.due}</Badge>}
                 </div>
-                <div className="mt-auto flex items-center gap-2 pt-3" onClick={(e) => e.stopPropagation()}>
+                <div className="mt-auto flex items-center gap-1.5 pt-3" onClick={(e) => e.stopPropagation()}>
                   <Button
                     size="sm"
                     variant="soft"
@@ -453,11 +461,23 @@ export function HomePage() {
                   >
                     背题
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<GraduationCap size={13} />}
+                    disabled={!s.count}
+                    onClick={() => setExamBankId(b.id)}
+                  >
+                    模考
+                  </Button>
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+      {examBankId && (
+        <PracticeSetup open={!!examBankId} onClose={() => setExamBankId(null)} bankId={examBankId} initialKind="exam" />
       )}
     </div>
   );
