@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { db } from '../db/schema';
 import { QUESTION_TYPE_LABEL, type QuestionType, type SessionKind } from '../db/types';
 import { descendantChapterIds } from '../db/repo';
-import { ORDER_LABEL, selectQuestions, type PracticeOrder, type PracticeFilter } from '../core/session';
+import { ORDER_LABEL, QUESTION_TYPE_ORDER, selectQuestions, type PracticeOrder, type PracticeFilter } from '../core/session';
 import { triggerFeedback } from '../core/feedback';
 import { startFilteredSession } from '../db/sessionService';
 import { useUI } from '../store/ui';
@@ -17,7 +17,7 @@ const KINDS: { kind: SessionKind; label: string }[] = [
   { kind: 'exam', label: '模考' },
 ];
 
-const TYPES: QuestionType[] = ['single', 'multiple', 'judge', 'fill', 'subjective'];
+const TYPES: QuestionType[] = QUESTION_TYPE_ORDER;
 const LIMIT_PRESETS = [0, 10, 20, 50] as const;
 const DURATION_PRESETS = [0, 30, 60, 120] as const;
 
@@ -41,8 +41,11 @@ export function PracticeSetup({
   const [tags, setTags] = useState<string[]>([]);
   const [types, setTypes] = useState<QuestionType[]>([]);
   const [order, setOrder] = useState<PracticeOrder>(prefs.defaultOrder);
+  const [limitMode, setLimitMode] = useState<'total' | 'byType'>('total');
   const [limit, setLimit] = useState(0);
   const [customLimit, setCustomLimit] = useState(false);
+  const [typeLimits, setTypeLimits] = useState<Partial<Record<QuestionType, number>>>({});
+  const [groupByType, setGroupByType] = useState(initialKind === 'exam');
   const [duration, setDuration] = useState(60);
   const [customDuration, setCustomDuration] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -53,8 +56,11 @@ export function PracticeSetup({
     setChapterId(initialChapterId ?? '');
     setTypes([]);
     setTags([]);
+    setLimitMode('total');
     setLimit(initialKind === 'exam' ? 50 : 0);
     setCustomLimit(false);
+    setTypeLimits({});
+    setGroupByType(initialKind === 'exam');
     setDuration(60);
     setCustomDuration(false);
     setOrder(initialKind === 'exam' ? 'random' : prefs.defaultOrder);
@@ -73,15 +79,82 @@ export function PracticeSetup({
   const allTags = useMemo(() => Array.from(new Set(data?.questions.flatMap((q) => q.tags) ?? [])).sort(), [data]);
   const chapterOptions = useMemo(() => flattenChapters(data?.chapters ?? []), [data]);
 
-  const filter: PracticeFilter = useMemo(() => {
+  const baseFilter = useMemo(() => {
     let chapterIds: string[] | null = null;
     if (chapterId === '__none__') chapterIds = ['__none__'];
     else if (chapterId) chapterIds = descendantChapterIds(data?.chapters ?? [], chapterId);
-    return { chapterIds, tags, types, order, limit };
-  }, [chapterId, tags, types, order, limit, data]);
+    return { chapterIds, tags, types: limitMode === 'byType' ? [] : types, order };
+  }, [chapterId, tags, types, limitMode, order, data]);
 
-  const matched = useMemo(() => (data ? selectQuestions(data.questions, data.chapters, data.stats, { ...filter, limit: 0 }).length : 0), [data, filter]);
-  const advancedCount = types.length + tags.length;
+  /** 当前筛选条件下各题型可用题数 */
+  const availableByType = useMemo(() => {
+    const counts = new Map<QuestionType, number>();
+    if (!data) return counts;
+    const ids = selectQuestions(data.questions, data.chapters, data.stats, { ...baseFilter, limit: 0 });
+    const qmap = new Map(data.questions.map((q) => [q.id, q]));
+    for (const id of ids) {
+      const t = qmap.get(id)?.type;
+      if (t && t !== 'material') counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+    return counts;
+  }, [data, baseFilter]);
+
+  const presentTypes = useMemo(() => TYPES.filter((t) => (availableByType.get(t) ?? 0) > 0), [availableByType]);
+
+  /** 有效题型配额（自动钳制在当前可用题数范围内） */
+  const effectiveTypeLimits = useMemo(() => {
+    const out: Partial<Record<QuestionType, number>> = {};
+    for (const t of presentTypes) {
+      const avail = availableByType.get(t) ?? 0;
+      const raw = typeLimits[t] ?? 0;
+      out[t] = Math.max(0, Math.min(avail, Math.floor(raw)));
+    }
+    return out;
+  }, [presentTypes, availableByType, typeLimits]);
+
+  const switchLimitMode = (nextMode: 'total' | 'byType') => {
+    triggerFeedback('tap');
+    setLimitMode(nextMode);
+    if (nextMode === 'byType') {
+      // 首次切到按题型配额时自动填一份合理默认配额
+      const hasAny = presentTypes.some((t) => (typeLimits[t] ?? 0) > 0);
+      if (!hasAny) {
+        const defaults: Partial<Record<QuestionType, number>> = {};
+        for (const t of presentTypes) {
+          const avail = availableByType.get(t) ?? 0;
+          const cap = kind === 'exam' ? (t === 'single' ? 20 : t === 'multiple' ? 10 : t === 'judge' ? 10 : 5) : avail;
+          defaults[t] = Math.min(avail, cap);
+        }
+        setTypeLimits(defaults);
+      }
+      setGroupByType(true);
+    }
+  };
+
+  const filter: PracticeFilter = useMemo(
+    () => ({
+      ...baseFilter,
+      limit: limitMode === 'byType' ? 0 : limit,
+      typeLimits: limitMode === 'byType' ? effectiveTypeLimits : undefined,
+      groupByType,
+    }),
+    [baseFilter, limitMode, limit, effectiveTypeLimits, groupByType],
+  );
+
+  const matched = useMemo(() => {
+    let sum = 0;
+    for (const c of availableByType.values()) sum += c;
+    return sum;
+  }, [availableByType]);
+
+  const plannedCount = useMemo(() => {
+    if (limitMode === 'byType') {
+      return presentTypes.reduce((sum, t) => sum + (effectiveTypeLimits[t] ?? 0), 0);
+    }
+    return limit > 0 ? Math.min(matched, limit) : matched;
+  }, [limitMode, presentTypes, effectiveTypeLimits, limit, matched]);
+
+  const advancedCount = (limitMode === 'total' ? types.length : 0) + tags.length;
 
   const start = async () => {
     const chapterName = chapterId === '__none__' ? '未分类' : chapterOptions.find((c) => c.id === chapterId)?.label.trim();
@@ -105,14 +178,22 @@ export function PracticeSetup({
       open={open}
       onClose={onClose}
       title="开始刷题"
-      width={540}
+      width={560}
       footer={
         <>
           <span className="mr-auto self-center text-sm text-muted tabular-nums">
-            共 <b className="text-fg">{matched}</b> 题{limit > 0 && matched > limit && `，抽取 ${limit} 题`}
+            {limitMode === 'byType' ? (
+              <>
+                共抽取 <b className="text-fg">{plannedCount}</b> 题
+              </>
+            ) : (
+              <>
+                共 <b className="text-fg">{matched}</b> 题{limit > 0 && matched > limit && `，抽取 ${limit} 题`}
+              </>
+            )}
           </span>
           <Button onClick={onClose}>取消</Button>
-          <Button variant="primary" onClick={start} disabled={matched === 0}>
+          <Button variant="primary" onClick={start} disabled={plannedCount === 0}>
             开始
           </Button>
         </>
@@ -129,6 +210,7 @@ export function PracticeSetup({
                 setKind(k.kind);
                 if (k.kind === 'exam') {
                   setOrder('random');
+                  setGroupByType(true);
                   if (!limit) setLimit(50);
                 }
               }}
@@ -165,51 +247,143 @@ export function PracticeSetup({
           </Field>
         </div>
 
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-muted">题量</div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {LIMIT_PRESETS.map((n) => {
-              const active = !customLimit && limit === n;
-              return (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => {
-                    triggerFeedback('tap');
-                    setCustomLimit(false);
-                    setLimit(n);
-                  }}
-                  className={cx(
-                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                    active ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
-                  )}
-                >
-                  {n === 0 ? '全部' : `${n} 题`}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setCustomLimit(true)}
-              className={cx(
-                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                customLimit ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
-              )}
-            >
-              自定义
-            </button>
-            {customLimit && (
-              <Input
-                type="number"
-                min={0}
-                value={limit}
-                onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))}
-                className="!h-8 !w-24 text-xs"
-                placeholder="题数"
-              />
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted">题量</span>
+            {presentTypes.length >= 2 && (
+              <div className="flex gap-0.5 rounded-lg bg-surface2 p-0.5 text-[11px]">
+                {(
+                  [
+                    ['total', '按总量'],
+                    ['byType', '按题型配额'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => switchLimitMode(m)}
+                    className={cx(
+                      'rounded-md px-2 py-0.5 font-medium transition-colors',
+                      limitMode === m ? 'bg-surface text-fg shadow-2xs' : 'text-muted hover:text-fg',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
+
+          {limitMode === 'total' ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {LIMIT_PRESETS.map((n) => {
+                const active = !customLimit && limit === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => {
+                      triggerFeedback('tap');
+                      setCustomLimit(false);
+                      setLimit(n);
+                    }}
+                    className={cx(
+                      'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                      active ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
+                    )}
+                  >
+                    {n === 0 ? '全部' : `${n} 题`}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setCustomLimit(true)}
+                className={cx(
+                  'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  customLimit ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
+                )}
+              >
+                自定义
+              </button>
+              {customLimit && (
+                <Input
+                  type="number"
+                  min={0}
+                  value={limit}
+                  onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))}
+                  className="!h-8 !w-24 text-xs"
+                  placeholder="题数"
+                />
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-line/70 bg-bg/50 p-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {presentTypes.map((t) => {
+                  const avail = availableByType.get(t) ?? 0;
+                  const val = effectiveTypeLimits[t] ?? 0;
+                  return (
+                    <label key={t} className="block space-y-1">
+                      <span className="flex items-center justify-between text-xs text-muted tabular-nums">
+                        <span className="font-medium text-fg">{QUESTION_TYPE_LABEL[t]}</span>
+                        <span>共 {avail}</span>
+                      </span>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={avail}
+                        value={val}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          const clamped = Number.isFinite(n) ? Math.max(0, Math.min(avail, Math.floor(n))) : 0;
+                          setTypeLimits((prev) => ({ ...prev, [t]: clamped }));
+                        }}
+                        className="!h-8.5 px-2.5 text-sm tabular-nums"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const all: Partial<Record<QuestionType, number>> = {};
+                    presentTypes.forEach((t) => (all[t] = availableByType.get(t) ?? 0));
+                    setTypeLimits(all);
+                  }}
+                  className="text-primary hover:underline"
+                >
+                  全部拉满
+                </button>
+                <span className="text-line">|</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const zero: Partial<Record<QuestionType, number>> = {};
+                    presentTypes.forEach((t) => (zero[t] = 0));
+                    setTypeLimits(zero);
+                  }}
+                  className="text-muted hover:text-fg"
+                >
+                  清零
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+
+        {presentTypes.length >= 2 && (
+          <div className="border-t border-line/60 pt-1">
+            <Toggle
+              checked={groupByType}
+              onChange={setGroupByType}
+              label="按题型集中分布"
+              hint="按 单选 → 多选 → 判断 → 填空 → 简答 分段排布，各题型内仍遵循上方顺序"
+            />
+          </div>
+        )}
 
         {kind === 'exam' && (
           <div className="space-y-2">
@@ -268,7 +442,7 @@ export function PracticeSetup({
           >
             <span className="flex items-center gap-1.5">
               {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              题型、标签与选项设置
+              {limitMode === 'byType' ? '标签与选项设置' : '题型、标签与选项设置'}
               {advancedCount > 0 && <span className="text-primary">（已选 {advancedCount}）</span>}
             </span>
             <span>{advancedOpen ? '收起' : '展开'}</span>
@@ -276,24 +450,26 @@ export function PracticeSetup({
 
           {advancedOpen && (
             <div className="mt-3 space-y-3.5">
-              <div className="space-y-1.5">
-                <div className="text-xs text-muted">题型</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {TYPES.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setTypes(toggle(types, t))}
-                      className={cx(
-                        'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                        types.includes(t) ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
-                      )}
-                    >
-                      {QUESTION_TYPE_LABEL[t]}
-                    </button>
-                  ))}
+              {limitMode === 'total' && (
+                <div className="space-y-1.5">
+                  <div className="text-xs text-muted">题型</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TYPES.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTypes(toggle(types, t))}
+                        className={cx(
+                          'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                          types.includes(t) ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:text-fg',
+                        )}
+                      >
+                        {QUESTION_TYPE_LABEL[t]}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {allTags.length > 0 && (
                 <div className="space-y-1.5">

@@ -14,6 +14,9 @@ export const ORDER_LABEL: Record<PracticeOrder, string> = {
   weak: '薄弱优先（正确率低）',
 };
 
+/** 题型集中分布的标准顺序 */
+export const QUESTION_TYPE_ORDER: QuestionType[] = ['single', 'multiple', 'judge', 'fill', 'subjective'];
+
 export interface PracticeFilter {
   /** 已展开为含子章节的 id 列表；null 表示不限；包含 '__none__' 表示未分类 */
   chapterIds: string[] | null;
@@ -22,6 +25,10 @@ export interface PracticeFilter {
   types: QuestionType[];
   order: PracticeOrder;
   limit: number;
+  /** 按题型指定抽题数量（设置后优先于 limit；0 或未填表示该题型不抽） */
+  typeLimits?: Partial<Record<QuestionType, number>>;
+  /** 按题型集中分布（单选 → 多选 → 判断 → 填空 → 简答，各题型内部仍保留 order 顺序） */
+  groupByType?: boolean;
 }
 
 /** 章节树 DFS 序，用于顺序刷题（带防环保护，避免异常数据导致无限递归） */
@@ -170,8 +177,47 @@ export function selectQuestions(
     default:
       pool = sortSequential(pool, chapters, all);
   }
-  const ids = pool.map((q) => q.id);
-  return filter.limit > 0 ? ids.slice(0, filter.limit) : ids;
+  let picked: Question[];
+  if (filter.typeLimits) {
+    const byType = new Map<QuestionType, Question[]>();
+    for (const q of pool) {
+      const arr = byType.get(q.type);
+      if (arr) arr.push(q);
+      else byType.set(q.type, [q]);
+    }
+    const chosenIds = new Set<string>();
+    const grouped: Question[] = [];
+    for (const t of QUESTION_TYPE_ORDER) {
+      const quota = Math.max(0, Math.floor(filter.typeLimits[t] ?? 0));
+      if (quota <= 0) continue;
+      const list = (byType.get(t) ?? []).slice(0, quota);
+      for (const q of list) {
+        chosenIds.add(q.id);
+        grouped.push(q);
+      }
+    }
+    picked = filter.groupByType ? grouped : pool.filter((q) => chosenIds.has(q.id));
+  } else {
+    picked = filter.limit > 0 ? pool.slice(0, filter.limit) : pool;
+    if (filter.groupByType) {
+      const buckets = new Map<QuestionType, Question[]>();
+      for (const q of picked) {
+        const arr = buckets.get(q.type);
+        if (arr) arr.push(q);
+        else buckets.set(q.type, [q]);
+      }
+      const ordered: Question[] = [];
+      for (const t of QUESTION_TYPE_ORDER) {
+        const arr = buckets.get(t);
+        if (arr) ordered.push(...arr);
+      }
+      for (const [t, arr] of buckets) {
+        if (!QUESTION_TYPE_ORDER.includes(t)) ordered.push(...arr);
+      }
+      picked = ordered;
+    }
+  }
+  return picked.map((q) => q.id);
 }
 
 /** 生成每题的选项显示顺序；未开启乱序或题目锁定时保持原序 */

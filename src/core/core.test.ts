@@ -246,6 +246,52 @@ describe('session selection (due, weak & material grouping)', () => {
     const tree = buildChapterTree(cyclic);
     expect(tree.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('supports per-type quotas (typeLimits) and concentrated grouping (groupByType)', () => {
+    const qs = [
+      q({ id: 'j1', type: 'judge', createdAt: 1 }),
+      q({ id: 'm1', type: 'multiple', createdAt: 2 }),
+      q({ id: 's1', type: 'single', createdAt: 3 }),
+      q({ id: 'j2', type: 'judge', createdAt: 4 }),
+      q({ id: 's2', type: 'single', createdAt: 5 }),
+      q({ id: 's3', type: 'single', createdAt: 6 }),
+      q({ id: 'm2', type: 'multiple', createdAt: 7 }),
+    ];
+    // 按题型定量抽题 + 集中分布（单选 → 多选 → 判断）
+    const grouped = selectQuestions(qs, [], new Map(), {
+      chapterIds: null,
+      tags: [],
+      types: [],
+      order: 'sequential',
+      limit: 0,
+      typeLimits: { single: 2, multiple: 1, judge: 5 },
+      groupByType: true,
+    });
+    expect(grouped).toEqual(['s1', 's2', 'm1', 'j1', 'j2']);
+
+    // 按题型定量抽题 + 不集中分布（保持原排序穿插）
+    const mixed = selectQuestions(qs, [], new Map(), {
+      chapterIds: null,
+      tags: [],
+      types: [],
+      order: 'sequential',
+      limit: 0,
+      typeLimits: { single: 1, judge: 1 },
+      groupByType: false,
+    });
+    expect(mixed).toEqual(['j1', 's1']);
+
+    // 总量模式 + 按题型集中分布
+    const totalGrouped = selectQuestions(qs, [], new Map(), {
+      chapterIds: null,
+      tags: [],
+      types: [],
+      order: 'sequential',
+      limit: 4,
+      groupByType: true,
+    });
+    expect(totalGrouped).toEqual(['s1', 'm1', 'j1', 'j2']);
+  });
 });
 
 describe('merge', () => {
