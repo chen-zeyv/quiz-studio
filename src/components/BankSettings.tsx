@@ -6,7 +6,7 @@ import { DEFAULT_GRADING, type Bank, type GradingRules, type MultipleRule, type 
 import { applyBankRepair, updateBank } from '../db/repo';
 import { analyzeBankRepair } from '../core/repair';
 import { triggerFeedback } from '../core/feedback';
-import { Badge, Button, Field, Input, Modal, Select, Textarea, Toggle, confirmDialog, cx, toast } from './ui';
+import { Badge, Button, Field, Input, Modal, NumberInput, Select, Textarea, Toggle, confirmDialog, cx, toast } from './ui';
 
 export function GradingRulesForm({ value, onChange }: { value: GradingRules; onChange: (g: GradingRules) => void }) {
   const set = (p: Partial<GradingRules>) => onChange({ ...value, ...p });
@@ -22,21 +22,11 @@ export function GradingRulesForm({ value, onChange }: { value: GradingRules; onC
         </Field>
         {value.multiple === 'fixed' && (
           <Field label="少选比例（如 0.5）">
-            <Input
-              type="number"
-              step={0.1}
-              min={0}
-              max={1}
-              value={value.partialRatio}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                set({ partialRatio: Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0 });
-              }}
-            />
+            <NumberInput integer={false} min={0} max={1} value={value.partialRatio} onValueChange={(v) => set({ partialRatio: v })} />
           </Field>
         )}
         <Field label="错题连对移出次数">
-          <Input type="number" min={1} max={20} value={value.wrongRemoveStreak} onChange={(e) => set({ wrongRemoveStreak: Math.max(1, Number(e.target.value) || 1) })} />
+          <NumberInput min={1} max={20} emptyValue={1} value={value.wrongRemoveStreak} onValueChange={(v) => set({ wrongRemoveStreak: v })} />
         </Field>
       </div>
       <div className="divide-y divide-line/60 border-y border-line/70">

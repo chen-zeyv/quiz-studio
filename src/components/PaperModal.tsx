@@ -6,7 +6,7 @@ import { savePaper } from '../db/repo';
 import { triggerFeedback } from '../core/feedback';
 import { now, uid } from '../core/id';
 import { GradingRulesForm } from './BankSettings';
-import { Button, Field, Input, Modal, Toggle, cx, toast } from './ui';
+import { Button, Field, Input, Modal, NumberInput, Toggle, cx, toast } from './ui';
 
 const TYPE_ORDER: QuestionType[] = ['single', 'multiple', 'judge', 'fill', 'subjective'];
 
@@ -151,7 +151,7 @@ export function PaperModal({
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="时长（分钟，0 = 不计时）">
-            <Input type="number" min={0} value={duration} onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))} />
+            <NumberInput min={0} value={duration} onValueChange={setDuration} />
           </Field>
           <Field label="赋分方式">
             <div className="flex h-10.5 gap-1 rounded-theme bg-surface2 p-1 text-xs sm:h-9">
@@ -182,18 +182,17 @@ export function PaperModal({
 
         {scoreMode === 'uniform' ? (
           <Field label="每题分值">
-            <Input type="number" min={0} step={0.5} value={score} onChange={(e) => setScore(Math.max(0, Number(e.target.value) || 0))} />
+            <NumberInput integer={false} min={0} value={score} onValueChange={setScore} />
           </Field>
         ) : (
           <div className="grid gap-3 rounded-xl border border-line/70 bg-bg/50 p-3.5 sm:grid-cols-2">
             {typeCounts.map(({ type, count: c }) => (
               <Field key={type} label={`${QUESTION_TYPE_LABEL[type]}（${c} 题）`}>
-                <Input
-                  type="number"
+                <NumberInput
+                  integer={false}
                   min={0}
-                  step={0.5}
                   value={typeScores[type] ?? 1}
-                  onChange={(e) => setTypeScores((prev) => ({ ...prev, [type]: Math.max(0, Number(e.target.value) || 0) }))}
+                  onValueChange={(v) => setTypeScores((prev) => ({ ...prev, [type]: v }))}
                 />
               </Field>
             ))}

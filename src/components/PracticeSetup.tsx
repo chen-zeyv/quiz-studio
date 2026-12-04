@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { db } from '../db/schema';
@@ -9,7 +9,7 @@ import { triggerFeedback } from '../core/feedback';
 import { startFilteredSession } from '../db/sessionService';
 import { useUI } from '../store/ui';
 import { flattenChapters } from './chapterUtils';
-import { Button, Field, Input, Modal, Select, Toggle, cx, toast } from './ui';
+import { Button, Field, Modal, NumberInput, Select, Toggle, cx, toast } from './ui';
 
 const KINDS: { kind: SessionKind; label: string }[] = [
   { kind: 'practice', label: '练习' },
@@ -20,6 +20,42 @@ const KINDS: { kind: SessionKind; label: string }[] = [
 const TYPES: QuestionType[] = QUESTION_TYPE_ORDER;
 const LIMIT_PRESETS = [0, 10, 20, 50] as const;
 const DURATION_PRESETS = [0, 30, 60, 120] as const;
+const SETUP_CACHE_KEY = 'quiz-studio-setup-cache-v1';
+
+interface CachedSetup {
+  order: PracticeOrder;
+  limitMode: 'total' | 'byType';
+  limit: number;
+  customLimit: boolean;
+  typeLimits: Partial<Record<QuestionType, number>>;
+  groupByType: boolean;
+  duration: number;
+  customDuration: boolean;
+  types: QuestionType[];
+  tags: string[];
+}
+
+function loadCachedSetup(bankId: string, kind: SessionKind): CachedSetup | null {
+  try {
+    const raw = localStorage.getItem(SETUP_CACHE_KEY);
+    if (!raw) return null;
+    const all = JSON.parse(raw) as Record<string, CachedSetup>;
+    return all[`${bankId}:${kind}`] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedSetup(bankId: string, kind: SessionKind, cfg: CachedSetup) {
+  try {
+    const raw = localStorage.getItem(SETUP_CACHE_KEY);
+    const all = raw ? (JSON.parse(raw) as Record<string, CachedSetup>) : {};
+    all[`${bankId}:${kind}`] = cfg;
+    localStorage.setItem(SETUP_CACHE_KEY, JSON.stringify(all));
+  } catch {
+    // 隐私模式或存储受限时静默忽略
+  }
+}
 
 export function PracticeSetup({
   open,
@@ -50,22 +86,43 @@ export function PracticeSetup({
   const [customDuration, setCustomDuration] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
+  const applyDefaultsForKind = useCallback(
+    (targetKind: SessionKind) => {
+      const cached = loadCachedSetup(bankId, targetKind);
+      if (cached) {
+        setOrder(cached.order);
+        setLimitMode(cached.limitMode);
+        setLimit(cached.limit);
+        setCustomLimit(cached.customLimit);
+        setTypeLimits(cached.typeLimits ?? {});
+        setGroupByType(cached.groupByType);
+        setDuration(cached.duration);
+        setCustomDuration(cached.customDuration);
+        setTypes(cached.types ?? []);
+        setTags(cached.tags ?? []);
+        return;
+      }
+      setTypes([]);
+      setTags([]);
+      setLimitMode('total');
+      setLimit(targetKind === 'exam' ? 50 : 0);
+      setCustomLimit(false);
+      setTypeLimits({});
+      setGroupByType(targetKind === 'exam');
+      setDuration(60);
+      setCustomDuration(false);
+      setOrder(targetKind === 'exam' ? 'random' : prefs.defaultOrder);
+    },
+    [bankId, prefs.defaultOrder],
+  );
+
   useEffect(() => {
     if (!open) return;
     setKind(initialKind);
     setChapterId(initialChapterId ?? '');
-    setTypes([]);
-    setTags([]);
-    setLimitMode('total');
-    setLimit(initialKind === 'exam' ? 50 : 0);
-    setCustomLimit(false);
-    setTypeLimits({});
-    setGroupByType(initialKind === 'exam');
-    setDuration(60);
-    setCustomDuration(false);
-    setOrder(initialKind === 'exam' ? 'random' : prefs.defaultOrder);
+    applyDefaultsForKind(initialKind);
     setAdvancedOpen(false);
-  }, [open, bankId, initialKind, initialChapterId, prefs.defaultOrder]);
+  }, [open, bankId, initialKind, initialChapterId, applyDefaultsForKind]);
 
   const data = useLiveQuery(async () => {
     const [questions, chapters, stats] = await Promise.all([
@@ -83,8 +140,9 @@ export function PracticeSetup({
     let chapterIds: string[] | null = null;
     if (chapterId === '__none__') chapterIds = ['__none__'];
     else if (chapterId) chapterIds = descendantChapterIds(data?.chapters ?? [], chapterId);
-    return { chapterIds, tags, types: limitMode === 'byType' ? [] : types, order };
-  }, [chapterId, tags, types, limitMode, order, data]);
+    const validTags = tags.filter((t) => allTags.includes(t));
+    return { chapterIds, tags: validTags, types: limitMode === 'byType' ? [] : types, order };
+  }, [chapterId, tags, allTags, types, limitMode, order, data]);
 
   /** 当前筛选条件下各题型可用题数 */
   const availableByType = useMemo(() => {
@@ -116,7 +174,6 @@ export function PracticeSetup({
     triggerFeedback('tap');
     setLimitMode(nextMode);
     if (nextMode === 'byType') {
-      // 首次切到按题型配额时自动填一份合理默认配额
       const hasAny = presentTypes.some((t) => (typeLimits[t] ?? 0) > 0);
       if (!hasAny) {
         const defaults: Partial<Record<QuestionType, number>> = {};
@@ -154,7 +211,7 @@ export function PracticeSetup({
     return limit > 0 ? Math.min(matched, limit) : matched;
   }, [limitMode, presentTypes, effectiveTypeLimits, limit, matched]);
 
-  const advancedCount = (limitMode === 'total' ? types.length : 0) + tags.length;
+  const advancedCount = (limitMode === 'total' ? types.length : 0) + tags.filter((t) => allTags.includes(t)).length;
 
   const start = async () => {
     const chapterName = chapterId === '__none__' ? '未分类' : chapterOptions.find((c) => c.id === chapterId)?.label.trim();
@@ -166,6 +223,19 @@ export function PracticeSetup({
       durationMin: kind === 'exam' ? duration : 0,
     });
     if (!s) return toast('没有符合条件的题目', 'bad');
+    // 记忆本题库该模式的配置，下次打开自动作为默认设置
+    saveCachedSetup(bankId, kind, {
+      order,
+      limitMode,
+      limit,
+      customLimit,
+      typeLimits: effectiveTypeLimits,
+      groupByType,
+      duration,
+      customDuration,
+      types,
+      tags: tags.filter((t) => allTags.includes(t)),
+    });
     if (kind !== 'exam') setPrefs({ defaultOrder: order });
     onClose();
     navigate({ name: 'session', sessionId: s.id });
@@ -208,11 +278,7 @@ export function PracticeSetup({
               onClick={() => {
                 triggerFeedback('tap');
                 setKind(k.kind);
-                if (k.kind === 'exam') {
-                  setOrder('random');
-                  setGroupByType(true);
-                  if (!limit) setLimit(50);
-                }
+                applyDefaultsForKind(k.kind);
               }}
               className={cx(
                 'rounded-md py-1.5 text-sm font-medium transition-colors',
@@ -307,11 +373,11 @@ export function PracticeSetup({
                 自定义
               </button>
               {customLimit && (
-                <Input
-                  type="number"
+                <NumberInput
                   min={0}
+                  max={Math.max(1, matched)}
                   value={limit}
-                  onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))}
+                  onValueChange={setLimit}
                   className="!h-8 !w-24 text-xs"
                   placeholder="题数"
                 />
@@ -329,16 +395,11 @@ export function PracticeSetup({
                         <span className="font-medium text-fg">{QUESTION_TYPE_LABEL[t]}</span>
                         <span>共 {avail}</span>
                       </span>
-                      <Input
-                        type="number"
+                      <NumberInput
                         min={0}
                         max={avail}
                         value={val}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          const clamped = Number.isFinite(n) ? Math.max(0, Math.min(avail, Math.floor(n))) : 0;
-                          setTypeLimits((prev) => ({ ...prev, [t]: clamped }));
-                        }}
+                        onValueChange={(v) => setTypeLimits((prev) => ({ ...prev, [t]: v }))}
                         className="!h-8.5 px-2.5 text-sm tabular-nums"
                       />
                     </label>
@@ -420,11 +481,11 @@ export function PracticeSetup({
                 自定义
               </button>
               {customDuration && (
-                <Input
-                  type="number"
+                <NumberInput
                   min={0}
+                  max={600}
                   value={duration}
-                  onChange={(e) => setDuration(Math.max(0, Number(e.target.value) || 0))}
+                  onValueChange={setDuration}
                   className="!h-8 !w-24 text-xs"
                   placeholder="分钟"
                 />

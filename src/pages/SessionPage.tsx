@@ -920,13 +920,14 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
               {showHelp && <ShortcutHelp onClose={() => setShowHelp(false)} />}
               <div className="sm:rounded-2xl sm:border sm:border-line/80 sm:bg-surface sm:p-7">
 
-              {(s.unsure[qid] || stat?.inWrongBook || q.tags.length > 0) && (
+              {(s.unsure[qid] || (!isExam && (stat?.inWrongBook || q.tags.length > 0))) && (
                 <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
                   {s.unsure[qid] && <Badge tone="warn">不确定</Badge>}
-                  {stat?.inWrongBook && <Badge tone="bad">错题</Badge>}
-                  {q.tags.slice(0, 4).map((t) => (
-                    <span key={t}>#{t}</span>
-                  ))}
+                  {!isExam && stat?.inWrongBook && <Badge tone="bad">错题</Badge>}
+                  {!isExam &&
+                    q.tags.slice(0, 4).map((t) => (
+                      <span key={t}>#{t}</span>
+                    ))}
                 </div>
               )}
 

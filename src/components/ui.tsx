@@ -90,6 +90,75 @@ export function Input({ className, ...rest }: ComponentProps<'input'>) {
   return <input className={cx(fieldCls, 'h-10.5 sm:h-9', className)} {...rest} />;
 }
 
+/** 数值输入框：聚焦编辑时允许清空为 ""（不再出现 0 删不掉的问题），失焦后自动规范并钳制在 [min, max] */
+export function NumberInput({
+  value,
+  onValueChange,
+  min = 0,
+  max,
+  integer = true,
+  emptyValue = 0,
+  className,
+  ...rest
+}: Omit<ComponentProps<'input'>, 'type' | 'value' | 'onChange' | 'min' | 'max'> & {
+  value: number;
+  onValueChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  integer?: boolean;
+  emptyValue?: number;
+}) {
+  const [raw, setRaw] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setRaw(String(value));
+  }, [value, focused]);
+
+  const clamp = (n: number) => {
+    let v = integer ? Math.floor(n) : n;
+    if (min !== undefined) v = Math.max(min, v);
+    if (max !== undefined) v = Math.min(max, v);
+    return v;
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode={integer ? 'numeric' : 'decimal'}
+      value={raw}
+      className={cx(fieldCls, 'h-10.5 sm:h-9', className)}
+      onFocus={(e) => {
+        setFocused(true);
+        rest.onFocus?.(e);
+      }}
+      onChange={(e) => {
+        const s = e.target.value;
+        if (s === '') {
+          setRaw('');
+          onValueChange(clamp(emptyValue));
+          return;
+        }
+        const re = integer ? /^\d*$/ : /^\d*\.?\d*$/;
+        if (!re.test(s)) return;
+        setRaw(s);
+        const n = Number(s);
+        if (Number.isFinite(n)) onValueChange(clamp(n));
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        const trimmed = raw.trim();
+        const parsed = trimmed === '' ? emptyValue : Number(trimmed);
+        const finalVal = Number.isFinite(parsed) ? clamp(parsed) : clamp(emptyValue);
+        setRaw(String(finalVal));
+        if (finalVal !== value) onValueChange(finalVal);
+        rest.onBlur?.(e);
+      }}
+      {...rest}
+    />
+  );
+}
+
 export function Textarea({ className, ...rest }: ComponentProps<'textarea'>) {
   return <textarea className={cx(fieldCls, 'py-2.5 leading-relaxed', className)} {...rest} />;
 }
