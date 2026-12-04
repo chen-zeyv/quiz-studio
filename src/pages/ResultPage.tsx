@@ -15,7 +15,7 @@ import { PrintModal } from '../components/PrintModal';
 import { PaperRoundsChart } from '../components/ProgressChart';
 import { Badge, Button, EmptyState, IconButton, cx, toast } from '../components/ui';
 
-type Filter = 'all' | 'wrong' | 'pending' | 'unsure';
+type Filter = 'all' | 'correct' | 'wrong' | 'pending' | 'unsure';
 
 function useCountUp(target: number, duration = 480, immediate = false) {
   const [val, setVal] = useState(immediate ? target : 0);
@@ -148,6 +148,7 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
     const q = qmap.get(id);
     if (typeFilter && q?.type !== typeFilter) return false;
     const g = per[id];
+    if (filter === 'correct') return g && g.correct === true;
     if (filter === 'wrong') return g && g.correct === false;
     if (filter === 'pending') return !g || g.correct === null;
     if (filter === 'unsure') return s.unsure[id];
@@ -337,24 +338,91 @@ export function ResultPage({ sessionId }: { sessionId: string }) {
         </section>
       )}
 
-      <div className="mb-4 flex flex-wrap gap-1.5">
-        {(
-          [
-            ['all', `全部 ${s.questionIds.length}`],
-            ['wrong', `错题 ${result.wrongCount}`],
-            ['pending', `${isExam ? '待评' : '未完成'} ${result.pendingCount}`],
-            ['unsure', `不确定 ${Object.values(s.unsure).filter(Boolean).length}`],
-          ] as [Filter, string][]
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setFilter(k)}
-            className={cx('rounded-full border px-3 py-1 text-xs font-medium transition-colors sm:text-sm', filter === k ? 'border-primary bg-primary text-primary-fg' : 'border-line text-muted hover:bg-surface hover:text-fg')}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="mb-4 space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['all', `全部 ${s.questionIds.length}`],
+              ['correct', `答对 ${result.correctCount}`],
+              ['wrong', `答错 ${result.wrongCount}`],
+              ['pending', `${isExam ? '待评' : '未完成'} ${result.pendingCount}`],
+              ['unsure', `不确定 ${Object.values(s.unsure).filter(Boolean).length}`],
+            ] as [Filter, string][]
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                triggerFeedback('tap');
+                setFilter(k);
+              }}
+              className={cx(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors tabular-nums sm:text-sm',
+                filter === k
+                  ? k === 'correct'
+                    ? 'border-ok bg-ok text-white'
+                    : k === 'wrong'
+                      ? 'border-bad bg-bad text-white'
+                      : 'border-primary bg-primary text-primary-fg'
+                  : 'border-line text-muted hover:bg-surface hover:text-fg',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {typeBreakdown.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                triggerFeedback('tap');
+                setTypeFilter('');
+              }}
+              className={cx(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors tabular-nums',
+                typeFilter === '' ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:bg-surface hover:text-fg',
+              )}
+            >
+              全部题型
+            </button>
+            {typeBreakdown.map((item) => {
+              const active = typeFilter === item.type;
+              return (
+                <button
+                  key={item.type}
+                  type="button"
+                  onClick={() => {
+                    triggerFeedback('tap');
+                    setTypeFilter(active ? '' : item.type);
+                  }}
+                  className={cx(
+                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors tabular-nums',
+                    active ? 'border-primary bg-primary-soft text-primary' : 'border-line text-muted hover:bg-surface hover:text-fg',
+                  )}
+                >
+                  {QUESTION_TYPE_LABEL[item.type]} {item.count}
+                </button>
+              );
+            })}
+            {(filter !== 'all' || typeFilter !== '') && (
+              <span className="ml-auto flex items-center gap-2 text-xs text-muted tabular-nums">
+                <span>匹配 {visible.length} 题</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter('all');
+                    setTypeFilter('');
+                  }}
+                  className="text-primary hover:underline"
+                >
+                  重置
+                </button>
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="divide-y divide-line/70 border-y border-line/70">
