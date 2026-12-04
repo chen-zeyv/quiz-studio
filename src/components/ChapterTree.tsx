@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FolderPlus, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import type { Chapter } from '../db/types';
-import { addChapter, deleteChapter, moveChapter, renameChapter } from '../db/repo';
+import { addChapter, deleteChapter, descendantChapterIds, moveChapter, renameChapter } from '../db/repo';
 import { buildChapterTree, type ChapterNode } from '../core/session';
 import { IconButton, confirmDialog, cx, promptDialog } from './ui';
 
@@ -106,8 +106,9 @@ export function ChapterTree({
                   label: '删除',
                   run: async () => {
                     if (await confirmDialog(`删除章节「${node.name}」？`, '其子章节一并删除，章节内的题目会移到“未分类”，不会被删除。', { danger: true, okText: '删除' })) {
+                      const doomed = descendantChapterIds(chapters, id);
                       await deleteChapter(id);
-                      if (selected === id) onSelect('');
+                      if (doomed.includes(selected)) onSelect('');
                     }
                   },
                 },

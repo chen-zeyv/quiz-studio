@@ -54,6 +54,7 @@ export function PaperModal({
   }, [targetIds, qmap]);
 
   const scoresInitRef = useRef(false);
+  const savingRef = useRef(false);
   useEffect(() => {
     if (!open) {
       scoresInitRef.current = false;
@@ -94,6 +95,7 @@ export function PaperModal({
   }, [scoreMode, targetIds, score, qmap, typeScores]);
 
   const save = async () => {
+    if (savingRef.current) return;
     if (!name.trim()) {
       triggerFeedback('bad');
       return toast('请输入套卷名称', 'bad');
@@ -105,19 +107,24 @@ export function PaperModal({
       return { questionId: id, score: itemScore };
     });
     if (!items.length) return toast('套卷中没有题目', 'bad');
-    await savePaper({
-      id: paper?.id ?? uid(),
-      bankId,
-      name: name.trim(),
-      items,
-      durationMin: duration,
-      grading: override ? grading : null,
-      createdAt: paper?.createdAt ?? t,
-      updatedAt: t,
-    });
-    triggerFeedback('ok');
-    toast(paper ? '套卷已更新' : `已创建套卷（${items.length} 题 · 满分 ${totalScore}）`, 'ok');
-    onClose();
+    savingRef.current = true;
+    try {
+      await savePaper({
+        id: paper?.id ?? uid(),
+        bankId,
+        name: name.trim(),
+        items,
+        durationMin: duration,
+        grading: override ? grading : null,
+        createdAt: paper?.createdAt ?? t,
+        updatedAt: t,
+      });
+      triggerFeedback('ok');
+      toast(paper ? '套卷已更新' : `已创建套卷（${items.length} 题 · 满分 ${totalScore}）`, 'ok');
+      onClose();
+    } finally {
+      savingRef.current = false;
+    }
   };
 
   const count = targetIds.length;

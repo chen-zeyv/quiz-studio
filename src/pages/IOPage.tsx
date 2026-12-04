@@ -138,7 +138,12 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
   }, []);
 
   useEffect(() => {
-    if (!target && banks.length && !initialBankId) setTarget(banks[0].id);
+    if (target === '__new__') return;
+    if (target && banks.length > 0 && !banks.some((b) => b.id === target)) {
+      setTarget(banks[0].id);
+    } else if (!target && banks.length && !initialBankId) {
+      setTarget(banks[0].id);
+    }
   }, [banks, target, initialBankId]);
 
   const activeEntry = useMemo(() => entries.find((e) => e.id === activeId) ?? entries[0] ?? null, [entries, activeId]);
@@ -239,6 +244,8 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
       }
 
       const importedIds = new Set(selectedEntries.map((e) => e.id));
+      const importedHashes = selectedEntries.flatMap((e) => e.stagedMediaHashes ?? []);
+      if (importedHashes.length) clearStagedMedia(importedHashes);
       setEntries((prev) => prev.filter((e) => !importedIds.has(e.id)));
       setActiveId(null);
 
@@ -312,7 +319,7 @@ export function IOPage({ bankId: initialBankId }: { bankId?: string }) {
         const { exportExcel } = await import('../io/spreadsheet');
         msg = await exportExcel(ids, `${safe}-${stamp}.xlsx`);
       } else msg = await downloadBlob(await exportMarkdown(ids), `${safe}-${stamp}.md`);
-      if (fmt === 'zip' && withProgress && ids.length === banks.length) setPrefs({ lastBackupAt: Date.now() });
+      if (fmt === 'zip' && withProgress && ids.length === banks.length && msg !== '已取消导出') setPrefs({ lastBackupAt: Date.now() });
       triggerFeedback('ok');
       toast(msg, 'ok');
     } catch (e) {

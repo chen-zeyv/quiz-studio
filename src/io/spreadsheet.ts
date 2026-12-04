@@ -130,9 +130,9 @@ export async function exportExcel(bankIds: string[], filename: string) {
   const parentMap = new Map(questions.filter((q) => q.type === 'material').map((q) => [q.id, q]));
   const sorted = questions.filter((q) => q.type !== 'material').sort((a, b) => a.createdAt - b.createdAt);
   for (const q of sorted) {
-    const chap = chapterPathName(chapters, q.chapterId);
-    const chapFull = banks.length > 1 ? `${bankNames.get(q.bankId) ?? ''}/${chap === '未分类' ? '' : chap}`.replace(/\/$/, '') : chap === '未分类' ? '' : chap;
     const parent = q.parentId ? parentMap.get(q.parentId) : undefined;
+    const chap = chapterPathName(chapters, q.chapterId ?? parent?.chapterId ?? null);
+    const chapFull = banks.length > 1 ? `${bankNames.get(q.bankId) ?? ''}/${chap === '未分类' ? '' : chap}`.replace(/\/$/, '') : chap === '未分类' ? '' : chap;
     const fullStem = parent ? `【材料】${parent.stem.trim()}\n\n${q.stem}` : q.stem;
     const opts = OPTION_KEYS.map((_, i) => sanitizeSpreadsheetCell(q.options[i]?.text ?? ''));
     rows.push([
